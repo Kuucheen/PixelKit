@@ -12,7 +12,7 @@
         let pkgs = nixpkgs.legacyPackages.${system}; in {
           default = pkgs.rustPlatform.buildRustPackage {
             pname = "pixelkit";
-            version = "0.4.2";
+            version = "0.5.0";
             src = self;
             cargoLock.lockFile = ./Cargo.lock;
 

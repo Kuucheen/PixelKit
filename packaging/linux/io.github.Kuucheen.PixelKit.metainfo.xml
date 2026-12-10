@@ -56,6 +56,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.5.0" date="2026-12-10">
+      <description>
+        <p>PixelKit 0.5.0 upstream release.</p>
+      </description>
+    </release>
     <release version="0.4.2" date="2026-08-24">
       <description>
         <p>PixelKit 0.4.2 upstream release.</p>

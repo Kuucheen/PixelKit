@@ -1,5 +1,5 @@
 Name:           pixelkit
-Version:        0.4.2
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        Native Linux color picker, code scanner, and screen ruler
 License:        MIT AND Apache-2.0
@@ -55,6 +55,9 @@ make install DESTDIR=%{buildroot} PREFIX=%{_prefix} CARGO="cargo --offline"
 %{_mandir}/man1/pixelkit.1*
 
 %changelog
+* Thu Dec 10 2026 PixelKit contributors <70746714+Kuucheen@users.noreply.github.com> - 0.5.0-1
+- Release PixelKit 0.5.0
+
 * Mon Aug 24 2026 PixelKit contributors <70746714+Kuucheen@users.noreply.github.com> - 0.4.2-1
 - Release PixelKit 0.4.2
 
