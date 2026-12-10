@@ -7,6 +7,10 @@ use std::{
 };
 
 pub const STANDARD_PICKER_MAX_ZOOM_LEVEL: u8 = 5;
+pub const MIN_ZOOM_WINDOW_MAX_LEVEL: u8 = 2;
+pub const STANDARD_ZOOM_WINDOW_MAX_LEVEL: u8 = 4;
+pub const MAX_ZOOM_WINDOW_MAX_LEVEL: u8 = 6;
+pub const ZOOM_WINDOW_MAX_LEVELS: [u8; 5] = [2, 3, 4, 5, 6];
 pub const MAX_PICKER_MAX_ZOOM_LEVEL: u8 = 255;
 pub const MAX_MAGNIFIER_ZOOM_LEVEL: u8 = 255;
 pub const MAGNIFIER_GRID_SIZES: [u8; 9] = [5, 7, 9, 11, 13, 15, 17, 19, 21];
@@ -161,6 +165,7 @@ pub struct PickerSettings {
     pub show_copied_value: bool,
     pub show_color_name: bool,
     pub color_name_position: ColorNamePosition,
+    pub zoom_window_max_level: u8,
     pub use_standard_zoom_range: bool,
     pub maximum_zoom_level: u8,
     pub history_limit: usize,
@@ -178,7 +183,7 @@ impl Default for PickerSettings {
         Self {
             shortcut: "Super+Shift+C".into(),
             activation_action: ActivationAction::Picker,
-            loupe_style: LoupeStyle::Tooltip,
+            loupe_style: LoupeStyle::ZoomWindow,
             copied_format: "HEX".into(),
             primary_click: ClickAction::PickThenEditor,
             middle_click: ClickAction::PickAndClose,
@@ -187,6 +192,7 @@ impl Default for PickerSettings {
             show_copied_value: true,
             show_color_name: false,
             color_name_position: ColorNamePosition::BelowCopiedValue,
+            zoom_window_max_level: STANDARD_ZOOM_WINDOW_MAX_LEVEL,
             use_standard_zoom_range: true,
             maximum_zoom_level: STANDARD_PICKER_MAX_ZOOM_LEVEL,
             history_limit: 20,
@@ -228,19 +234,27 @@ impl ColorNamePosition {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum LoupeStyle {
-    #[default]
-    Centered,
+    #[serde(
+        alias = "power_toys_zoom",
+        alias = "powertoys_zoom",
+        alias = "power_toys",
+        alias = "powertoys"
+    )]
+    ZoomWindow,
     #[serde(alias = "picker_tooltip")]
     Tooltip,
+    #[default]
+    Centered,
 }
 
 impl LoupeStyle {
-    pub const ALL: [Self; 2] = [Self::Centered, Self::Tooltip];
+    pub const ALL: [Self; 3] = [Self::ZoomWindow, Self::Tooltip, Self::Centered];
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Centered => "Centered on pointer",
+            Self::ZoomWindow => "Zoom window",
             Self::Tooltip => "Tooltip",
+            Self::Centered => "Centered on pointer",
         }
     }
 }
@@ -250,6 +264,7 @@ impl LoupeStyle {
 pub struct MagnifierSettings {
     pub shortcut: String,
     pub style: LoupeStyle,
+    pub zoom_window_max_level: u8,
     pub initial_zoom_level: u8,
     pub maximum_zoom_level: u8,
     pub grid_size: u8,
@@ -264,6 +279,7 @@ impl Default for MagnifierSettings {
         Self {
             shortcut: "Super+Shift+Z".into(),
             style: LoupeStyle::Centered,
+            zoom_window_max_level: STANDARD_ZOOM_WINDOW_MAX_LEVEL,
             initial_zoom_level: 2,
             maximum_zoom_level: STANDARD_PICKER_MAX_ZOOM_LEVEL,
             grid_size: 13,
@@ -367,10 +383,18 @@ impl Settings {
 
     pub fn normalize(&mut self) {
         self.picker.history_limit = self.picker.history_limit.clamp(1, 10_000);
+        self.picker.zoom_window_max_level = self
+            .picker
+            .zoom_window_max_level
+            .clamp(MIN_ZOOM_WINDOW_MAX_LEVEL, MAX_ZOOM_WINDOW_MAX_LEVEL);
         self.picker.maximum_zoom_level = self
             .picker
             .maximum_zoom_level
             .clamp(1, MAX_PICKER_MAX_ZOOM_LEVEL);
+        self.magnifier.zoom_window_max_level = self
+            .magnifier
+            .zoom_window_max_level
+            .clamp(MIN_ZOOM_WINDOW_MAX_LEVEL, MAX_ZOOM_WINDOW_MAX_LEVEL);
         self.magnifier.maximum_zoom_level = self
             .magnifier
             .maximum_zoom_level
@@ -497,14 +521,22 @@ mod tests {
         );
         assert_eq!(settings.ruler.pixel_tolerance, 30);
         assert_eq!(settings.magnifier.initial_zoom_level, 2);
-        assert_eq!(settings.picker.loupe_style, LoupeStyle::Tooltip);
+        assert_eq!(settings.picker.loupe_style, LoupeStyle::ZoomWindow);
         assert_eq!(settings.magnifier.style, LoupeStyle::Centered);
+        assert_eq!(
+            settings.magnifier.zoom_window_max_level,
+            STANDARD_ZOOM_WINDOW_MAX_LEVEL
+        );
         assert_eq!(
             settings.magnifier.maximum_zoom_level,
             STANDARD_PICKER_MAX_ZOOM_LEVEL
         );
         assert_eq!(settings.magnifier.grid_size, 13);
         assert_eq!(settings.picker.default_editor_view, EditorView::Compact);
+        assert_eq!(
+            settings.picker.zoom_window_max_level,
+            STANDARD_ZOOM_WINDOW_MAX_LEVEL
+        );
         assert!(settings.picker.use_standard_zoom_range);
         assert_eq!(
             settings.picker.maximum_zoom_level,
@@ -533,8 +565,12 @@ mod tests {
         let settings: Settings =
             serde_json::from_str(r#"{"picker":{"copied_format":"RGB"}}"#).unwrap();
         assert_eq!(settings.picker.copied_format, "RGB");
-        assert_eq!(settings.picker.loupe_style, LoupeStyle::Tooltip);
+        assert_eq!(settings.picker.loupe_style, LoupeStyle::ZoomWindow);
         assert_eq!(settings.picker.default_editor_view, EditorView::Compact);
+        assert_eq!(
+            settings.picker.zoom_window_max_level,
+            STANDARD_ZOOM_WINDOW_MAX_LEVEL
+        );
         assert!(settings.picker.use_standard_zoom_range);
         assert_eq!(
             settings.picker.maximum_zoom_level,
@@ -600,10 +636,14 @@ mod tests {
     #[test]
     fn custom_picker_zoom_limit_is_normalized() {
         let mut settings: Settings = serde_json::from_str(
-            r#"{"picker":{"use_standard_zoom_range":false,"maximum_zoom_level":255}}"#,
+            r#"{"picker":{"zoom_window_max_level":99,"use_standard_zoom_range":false,"maximum_zoom_level":255}}"#,
         )
         .unwrap();
         settings.normalize();
+        assert_eq!(
+            settings.picker.zoom_window_max_level,
+            MAX_ZOOM_WINDOW_MAX_LEVEL
+        );
         assert!(!settings.picker.use_standard_zoom_range);
         assert_eq!(
             settings.picker.maximum_zoom_level,
@@ -619,6 +659,21 @@ mod tests {
 
         let json = serde_json::to_value(settings).unwrap();
         assert_eq!(json["picker"]["loupe_style"], "centered");
+
+        let zoom_window: Settings =
+            serde_json::from_str(r#"{"picker":{"loupe_style":"zoom_window"}}"#).unwrap();
+        assert_eq!(zoom_window.picker.loupe_style, LoupeStyle::ZoomWindow);
+
+        let json = serde_json::to_value(zoom_window).unwrap();
+        assert_eq!(json["picker"]["loupe_style"], "zoom_window");
+
+        let legacy_zoom: Settings =
+            serde_json::from_str(r#"{"picker":{"loupe_style":"power_toys_zoom"}}"#).unwrap();
+        assert_eq!(legacy_zoom.picker.loupe_style, LoupeStyle::ZoomWindow);
+
+        let alias: Settings =
+            serde_json::from_str(r#"{"picker":{"loupe_style":"picker_tooltip"}}"#).unwrap();
+        assert_eq!(alias.picker.loupe_style, LoupeStyle::Tooltip);
     }
 
     #[test]
@@ -643,19 +698,35 @@ mod tests {
     #[test]
     fn magnifier_settings_are_version_tolerant_and_normalized() {
         let mut settings: Settings = serde_json::from_str(
-            r#"{"magnifier":{"style":"picker_tooltip","initial_zoom_level":200,"maximum_zoom_level":12,"grid_size":8}}"#,
+            r#"{"magnifier":{"style":"picker_tooltip","zoom_window_max_level":99,"initial_zoom_level":200,"maximum_zoom_level":12,"grid_size":8}}"#,
         )
         .unwrap();
         settings.normalize();
         assert_eq!(settings.magnifier.initial_zoom_level, 12);
         assert_eq!(settings.magnifier.style, LoupeStyle::Tooltip);
+        assert_eq!(
+            settings.magnifier.zoom_window_max_level,
+            MAX_ZOOM_WINDOW_MAX_LEVEL
+        );
         assert_eq!(settings.magnifier.maximum_zoom_level, 12);
         assert_eq!(settings.magnifier.grid_size, 13);
 
         let json = serde_json::to_value(settings).unwrap();
         assert_eq!(json["magnifier"]["initial_zoom_level"], 12);
         assert_eq!(json["magnifier"]["style"], "tooltip");
+        assert_eq!(
+            json["magnifier"]["zoom_window_max_level"],
+            MAX_ZOOM_WINDOW_MAX_LEVEL
+        );
         assert_eq!(json["magnifier"]["maximum_zoom_level"], 12);
         assert_eq!(json["magnifier"]["grid_size"], 13);
+
+        let zoom_window: Settings =
+            serde_json::from_str(r#"{"magnifier":{"style":"zoom_window"}}"#).unwrap();
+        assert_eq!(zoom_window.magnifier.style, LoupeStyle::ZoomWindow);
+        assert_eq!(
+            zoom_window.magnifier.zoom_window_max_level,
+            STANDARD_ZOOM_WINDOW_MAX_LEVEL
+        );
     }
 }

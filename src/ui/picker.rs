@@ -1,11 +1,12 @@
 use super::{
-    OverlayPlan, OverlayView, TiledCaptureTexture, adjusted_zoom_level, close_overlay,
-    configure_style, copy_text,
+    OverlayPlan, OverlayView, PacedWheelTracker, TiledCaptureTexture, adjusted_zoom_level,
+    close_overlay, configure_style,
     loupe::{
         Loupe, LoupeDetails, LoupePlacement, capture_image_rect, draw_loupe as draw_shared_loupe,
         point_position, screen_to_pixel,
     },
-    overlay_options, spawn_editor, wheel_steps,
+    overlay_options, spawn_clipboard_helper, spawn_editor,
+    zoom_window::{self, ZoomWindowLayout, ZoomWindowState},
 };
 use crate::{
     APP_NAME,
@@ -13,12 +14,13 @@ use crate::{
     color::{Rgb, format_template},
     config::{
         ActivationAction, ClickAction, ColorNamePosition, History, LoupeStyle,
-        STANDARD_PICKER_MAX_ZOOM_LEVEL, Settings,
+        MAX_ZOOM_WINDOW_MAX_LEVEL, MIN_ZOOM_WINDOW_MAX_LEVEL, STANDARD_PICKER_MAX_ZOOM_LEVEL,
+        Settings,
     },
     measurement::Point,
 };
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke};
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Instant};
 
 pub fn run_picker(image_path: Option<&Path>) -> anyhow::Result<()> {
     let settings = Settings::load_or_default();
@@ -53,11 +55,15 @@ struct PickerApp {
     overlay: OverlayPlan,
     point: Point,
     last_pointer: Option<(egui::ViewportId, Pos2)>,
+    keyboard_focus: bool,
     zoom_level: i32,
-    wheel_remainder: f32,
+    zoom_window: Option<ZoomWindowState>,
+    was_zoom_animating: bool,
+    wheel: PacedWheelTracker,
     /// The mouse button pressed inside the picker, so a pick happens on its
     /// release even when the press was long or the pointer drifted.
     pressed_button: Option<egui::PointerButton>,
+    pending_clipboard: Option<String>,
     completed: bool,
 }
 
@@ -74,6 +80,11 @@ impl PickerApp {
             y: root.y + root.height / 2,
         };
         let texture = TiledCaptureTexture::load(&cc.egui_ctx, "pixelkit-screen-capture", &frame);
+        let zoom_level = if settings.picker.loupe_style == LoupeStyle::ZoomWindow {
+            0
+        } else {
+            2
+        };
         Self {
             settings,
             frame: Arc::new(frame),
@@ -81,11 +92,31 @@ impl PickerApp {
             overlay,
             point,
             last_pointer: None,
-            zoom_level: 2,
-            wheel_remainder: 0.0,
+            keyboard_focus: false,
+            zoom_level,
+            zoom_window: None,
+            was_zoom_animating: false,
+            wheel: PacedWheelTracker::default(),
             pressed_button: None,
+            pending_clipboard: None,
             completed: false,
         }
+    }
+
+    fn is_zoom_window(&self) -> bool {
+        self.settings.picker.loupe_style == LoupeStyle::ZoomWindow
+    }
+
+    fn zoom_window_layout(
+        &self,
+        viewport_id: egui::ViewportId,
+        image_rect: Rect,
+        now: Instant,
+    ) -> Option<ZoomWindowLayout> {
+        self.zoom_window
+            .as_ref()
+            .filter(|zoom| zoom.viewport_id == viewport_id)
+            .map(|zoom| zoom.layout(image_rect, now))
     }
 
     fn selected_color(&self) -> Rgb {
@@ -95,18 +126,29 @@ impl PickerApp {
     }
 
     fn handle_input(&mut self, ctx: &egui::Context, image_rect: Rect, region: CaptureRegion) {
+        let now = Instant::now();
+        let active_zoom = self.zoom_window_layout(ctx.viewport_id(), image_rect, now);
+        let is_animating = active_zoom.is_some_and(|zoom| zoom.animating);
         let pointer = ctx.input(|input| input.pointer.hover_pos());
         if let Some(position) = pointer {
             let moved = self.last_pointer.is_none_or(|(viewport, last)| {
                 viewport != ctx.viewport_id() || last.distance(position) > 0.25
             });
-            if moved {
-                if let Some(point) = screen_to_pixel(region, position, image_rect) {
+            let resizing = !self.keyboard_focus && (is_animating || self.was_zoom_animating);
+            if moved || resizing {
+                if moved {
+                    self.keyboard_focus = false;
+                }
+                if let Some(point) = active_zoom
+                    .and_then(|zoom| zoom.pixel_at_pointer(position))
+                    .or_else(|| screen_to_pixel(region, position, image_rect))
+                {
                     self.point = point;
                 }
                 self.last_pointer = Some((ctx.viewport_id(), position));
             }
         }
+        self.was_zoom_animating = is_animating;
         let released = self.released_button(ctx);
         let primary = released == Some(egui::PointerButton::Primary);
         let middle = released == Some(egui::PointerButton::Middle);
@@ -125,6 +167,9 @@ impl PickerApp {
             )
         });
         let step = if shift { 10 } else { 1 };
+        if left || right || up || down {
+            self.keyboard_focus = true;
+        }
         if left {
             self.point.x = self.point.x.saturating_sub(step);
         }
@@ -137,14 +182,66 @@ impl PickerApp {
         if down {
             self.point.y = (self.point.y + step).min(self.frame.height - 1);
         }
-        let zoom_steps = wheel_steps(ctx, &mut self.wheel_remainder);
+        let zoom_steps = self.wheel.steps(ctx, now);
         if zoom_steps != 0 {
-            let maximum = if self.settings.picker.use_standard_zoom_range {
-                STANDARD_PICKER_MAX_ZOOM_LEVEL
+            if self.is_zoom_window() {
+                let pixels_per_point = ctx.pixels_per_point();
+                let maximum = self
+                    .settings
+                    .picker
+                    .zoom_window_max_level
+                    .clamp(MIN_ZOOM_WINDOW_MAX_LEVEL, MAX_ZOOM_WINDOW_MAX_LEVEL);
+                let next_level = adjusted_zoom_level(self.zoom_level, zoom_steps, maximum);
+                if next_level == 0 {
+                    self.zoom_level = 0;
+                    self.zoom_window = None;
+                    if !self.keyboard_focus
+                        && let Some(position) = pointer
+                        && let Some(point) = screen_to_pixel(region, position, image_rect)
+                    {
+                        self.point = point;
+                    }
+                } else if self.zoom_level == 0
+                    || self
+                        .zoom_window
+                        .as_ref()
+                        .is_none_or(|zoom| zoom.viewport_id != ctx.viewport_id())
+                {
+                    let anchor_screen =
+                        pointer.unwrap_or_else(|| point_position(region, self.point, image_rect));
+                    let zoom = ZoomWindowState::open(
+                        ctx.viewport_id(),
+                        region,
+                        self.point,
+                        anchor_screen,
+                        next_level,
+                        image_rect,
+                        pixels_per_point,
+                        now,
+                    );
+                    if !self.keyboard_focus
+                        && let Some(position) = pointer
+                        && let Some(point) = zoom.layout(image_rect, now).pixel_at_pointer(position)
+                    {
+                        self.point = point;
+                    }
+                    self.zoom_window = Some(zoom);
+                    self.zoom_level = next_level;
+                } else if next_level != self.zoom_level {
+                    if let Some(zoom) = &mut self.zoom_window {
+                        zoom.set_level(next_level, image_rect, pixels_per_point, now);
+                        ctx.request_repaint();
+                    }
+                    self.zoom_level = next_level;
+                }
             } else {
-                self.settings.picker.maximum_zoom_level
-            };
-            self.zoom_level = adjusted_zoom_level(self.zoom_level, zoom_steps, maximum);
+                let maximum = if self.settings.picker.use_standard_zoom_range {
+                    STANDARD_PICKER_MAX_ZOOM_LEVEL
+                } else {
+                    self.settings.picker.maximum_zoom_level
+                };
+                self.zoom_level = adjusted_zoom_level(self.zoom_level, zoom_steps, maximum);
+            }
         }
         if escape || backspace {
             self.finish(ctx, ClickAction::Close);
@@ -189,7 +286,11 @@ impl PickerApp {
         if action != ClickAction::Close {
             let color = self.selected_color();
             let text = format_template(color, self.settings.selected_format());
-            copy_text(ctx, text);
+            // Let egui flush `copy_text` on this frame, then hand ownership to
+            // the detached clipboard helper and close on the next frame so the
+            // selection is never cancelled or wiped on process exit.
+            ctx.copy_text(text.clone());
+            self.pending_clipboard = Some(text);
             let mut history = History::load_or_default();
             if let Err(error) = history.push(color, self.settings.picker.history_limit) {
                 eprintln!("PixelKit: failed to save color history: {error:#}");
@@ -199,6 +300,9 @@ impl PickerApp {
             {
                 eprintln!("PixelKit: failed to open editor: {error:#}");
             }
+            ctx.request_repaint();
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+            return;
         }
         close_overlay(ctx);
     }
@@ -244,6 +348,28 @@ impl PickerApp {
         );
     }
 
+    fn draw_zoom_tooltip(&self, ctx: &egui::Context, image_rect: Rect, anchor: Pos2) {
+        let color = self.selected_color();
+        let value = self
+            .settings
+            .picker
+            .show_copied_value
+            .then(|| format_template(color, self.settings.selected_format()));
+        let name = self.settings.picker.show_color_name.then(|| color.name());
+        zoom_window::draw_color_tooltip(
+            ctx,
+            color,
+            anchor,
+            image_rect,
+            LoupeDetails {
+                value: value.as_deref(),
+                name,
+                name_above_value: self.settings.picker.color_name_position
+                    == ColorNamePosition::AboveCopiedValue,
+            },
+        );
+    }
+
     fn render_view(&mut self, ctx: &egui::Context, view: OverlayView) {
         self.overlay.apply_view_geometry(ctx, view);
         if ctx.input(|input| input.viewport().close_requested()) {
@@ -261,7 +387,49 @@ impl PickerApp {
                 self.texture
                     .paint_region(ui.painter(), image_rect, view.region);
                 self.handle_input(ctx, image_rect, view.region);
-                if view.region.contains(self.point.x, self.point.y) {
+                if self.is_zoom_window() {
+                    let now = Instant::now();
+                    let pointer = ctx.input(|input| input.pointer.hover_pos());
+                    let zoom_layout = self.zoom_window_layout(ctx.viewport_id(), image_rect, now);
+                    if let Some(layout) = zoom_layout {
+                        if layout.animating {
+                            ctx.request_repaint();
+                        }
+                        zoom_window::draw_zoom_window(
+                            ctx,
+                            &self.frame,
+                            &self.texture,
+                            layout,
+                            self.point,
+                            pointer,
+                            self.keyboard_focus,
+                        );
+                    }
+                    if view.region.contains(self.point.x, self.point.y) {
+                        let zoom_cell = zoom_layout.and_then(|layout| layout.cell_rect(self.point));
+                        let point_screen = point_position(view.region, self.point, image_rect);
+                        if zoom_cell.is_none() {
+                            ui.painter().circle_stroke(
+                                point_screen,
+                                6.0,
+                                Stroke::new(1.5_f32, Color32::WHITE),
+                            );
+                            ui.painter().circle_stroke(
+                                point_screen,
+                                8.0,
+                                Stroke::new(1.0_f32, Color32::BLACK),
+                            );
+                        }
+                        let tooltip_anchor = if !self.keyboard_focus {
+                            pointer
+                                .or_else(|| zoom_cell.map(|rect| rect.center()))
+                                .unwrap_or(point_screen)
+                        } else {
+                            zoom_cell.map(|rect| rect.center()).unwrap_or(point_screen)
+                        };
+                        self.draw_zoom_tooltip(ctx, image_rect, tooltip_anchor);
+                    }
+                } else if view.region.contains(self.point.x, self.point.y) {
                     let point_screen = point_position(view.region, self.point, image_rect);
                     ui.painter().circle_stroke(
                         point_screen,
@@ -305,6 +473,11 @@ impl PickerApp {
 
 impl eframe::App for PickerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(text) = self.pending_clipboard.take() {
+            spawn_clipboard_helper(&text);
+            close_overlay(ctx);
+            return;
+        }
         self.render_view(ctx, self.overlay.root());
         let children = self.overlay.children().to_vec();
         for view in children {

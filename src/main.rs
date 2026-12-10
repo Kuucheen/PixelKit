@@ -64,6 +64,7 @@ fn run() -> Result<()> {
         }
         "daemon" => daemon::run(),
         "configure-shortcuts" => daemon::configure_shortcuts(),
+        "__serve-clipboard" => ui::serve_clipboard(),
         "formats" => print_formats(&rest),
         "paths" => {
             println!("settings={}", settings_path()?.display());

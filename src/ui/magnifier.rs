@@ -1,20 +1,21 @@
 use super::{
-    OverlayPlan, OverlayView, TiledCaptureTexture, adjusted_zoom_level, close_overlay,
-    configure_style,
+    OverlayPlan, OverlayView, PacedWheelTracker, TiledCaptureTexture, adjusted_zoom_level,
+    close_overlay, configure_style,
     loupe::{
         Loupe, LoupePlacement, capture_image_rect, draw_loupe as draw_shared_loupe, point_position,
         screen_to_pixel,
     },
-    overlay_options, wheel_steps,
+    overlay_options,
+    zoom_window::{self, ZoomWindowLayout, ZoomWindowState},
 };
 use crate::{
     APP_NAME,
     capture::{CaptureBackend, CaptureFrame, CaptureRegion, capture_screen},
-    config::{LoupeStyle, Settings},
+    config::{LoupeStyle, MAX_ZOOM_WINDOW_MAX_LEVEL, MIN_ZOOM_WINDOW_MAX_LEVEL, Settings},
     measurement::Point,
 };
 use eframe::egui::{self, Color32, FontId, Pos2, Rect};
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Instant};
 
 const FALLBACK_DPI: f32 = 96.0;
 
@@ -44,8 +45,12 @@ struct MagnifierApp {
     texture: TiledCaptureTexture,
     overlay: OverlayPlan,
     point: Point,
+    last_pointer: Option<(egui::ViewportId, Pos2)>,
+    keyboard_focus: bool,
     zoom_level: i32,
-    wheel_remainder: f32,
+    zoom_window: Option<ZoomWindowState>,
+    was_zoom_animating: bool,
+    wheel: PacedWheelTracker,
 }
 
 impl MagnifierApp {
@@ -61,38 +66,156 @@ impl MagnifierApp {
             y: root.y + root.height / 2,
         };
         let texture = TiledCaptureTexture::load(&cc.egui_ctx, "pixelkit-magnifier-capture", &frame);
-        let zoom_level = i32::from(settings.magnifier.initial_zoom_level);
+        let zoom_level = if settings.magnifier.style == LoupeStyle::ZoomWindow {
+            0
+        } else {
+            i32::from(settings.magnifier.initial_zoom_level)
+        };
         Self {
             settings,
             frame: Arc::new(frame),
             texture,
             overlay,
             point,
+            last_pointer: None,
+            keyboard_focus: false,
             zoom_level,
-            wheel_remainder: 0.0,
+            zoom_window: None,
+            was_zoom_animating: false,
+            wheel: PacedWheelTracker::default(),
         }
     }
 
+    fn is_zoom_window(&self) -> bool {
+        self.settings.magnifier.style == LoupeStyle::ZoomWindow
+    }
+
+    fn zoom_window_layout(
+        &self,
+        viewport_id: egui::ViewportId,
+        image_rect: Rect,
+        now: Instant,
+    ) -> Option<ZoomWindowLayout> {
+        self.zoom_window
+            .as_ref()
+            .filter(|zoom| zoom.viewport_id == viewport_id)
+            .map(|zoom| zoom.layout(image_rect, now))
+    }
+
     fn handle_input(&mut self, ctx: &egui::Context, image_rect: Rect, region: CaptureRegion) {
-        if let Some(position) = ctx.input(|input| input.pointer.hover_pos())
-            && let Some(point) = screen_to_pixel(region, position, image_rect)
-        {
-            self.point = point;
+        let now = Instant::now();
+        let active_zoom = self.zoom_window_layout(ctx.viewport_id(), image_rect, now);
+        let is_animating = active_zoom.is_some_and(|zoom| zoom.animating);
+        let pointer = ctx.input(|input| input.pointer.hover_pos());
+        if let Some(position) = pointer {
+            let moved = self.last_pointer.is_none_or(|(viewport, last)| {
+                viewport != ctx.viewport_id() || last.distance(position) > 0.25
+            });
+            let resizing = !self.keyboard_focus && (is_animating || self.was_zoom_animating);
+            if moved || resizing {
+                if moved {
+                    self.keyboard_focus = false;
+                }
+                if let Some(point) = active_zoom
+                    .and_then(|zoom| zoom.pixel_at_pointer(position))
+                    .or_else(|| screen_to_pixel(region, position, image_rect))
+                {
+                    self.point = point;
+                }
+                self.last_pointer = Some((ctx.viewport_id(), position));
+            }
         }
+        self.was_zoom_animating = is_animating;
 
-        let zoom_steps = wheel_steps(ctx, &mut self.wheel_remainder);
-        if zoom_steps != 0 {
-            self.zoom_level = adjusted_zoom_level(
-                self.zoom_level,
-                zoom_steps,
-                self.settings.magnifier.maximum_zoom_level,
+        let (left, right, up, down, shift, close) = ctx.input(|input| {
+            (
+                input.key_pressed(egui::Key::ArrowLeft),
+                input.key_pressed(egui::Key::ArrowRight),
+                input.key_pressed(egui::Key::ArrowUp),
+                input.key_pressed(egui::Key::ArrowDown),
+                input.modifiers.shift,
+                input.key_pressed(egui::Key::Escape) || input.key_pressed(egui::Key::Backspace),
             )
-            .max(1);
+        });
+        let step = if shift { 10 } else { 1 };
+        if left || right || up || down {
+            self.keyboard_focus = true;
+        }
+        if left {
+            self.point.x = self.point.x.saturating_sub(step);
+        }
+        if right {
+            self.point.x = (self.point.x + step).min(self.frame.width - 1);
+        }
+        if up {
+            self.point.y = self.point.y.saturating_sub(step);
+        }
+        if down {
+            self.point.y = (self.point.y + step).min(self.frame.height - 1);
         }
 
-        let close = ctx.input(|input| {
-            input.key_pressed(egui::Key::Escape) || input.key_pressed(egui::Key::Backspace)
-        });
+        let zoom_steps = self.wheel.steps(ctx, now);
+        if zoom_steps != 0 {
+            if self.is_zoom_window() {
+                let pixels_per_point = ctx.pixels_per_point();
+                let maximum = self
+                    .settings
+                    .magnifier
+                    .zoom_window_max_level
+                    .clamp(MIN_ZOOM_WINDOW_MAX_LEVEL, MAX_ZOOM_WINDOW_MAX_LEVEL);
+                let next_level = adjusted_zoom_level(self.zoom_level, zoom_steps, maximum);
+                if next_level == 0 {
+                    self.zoom_level = 0;
+                    self.zoom_window = None;
+                    if !self.keyboard_focus
+                        && let Some(position) = pointer
+                        && let Some(point) = screen_to_pixel(region, position, image_rect)
+                    {
+                        self.point = point;
+                    }
+                } else if self.zoom_level == 0
+                    || self
+                        .zoom_window
+                        .as_ref()
+                        .is_none_or(|zoom| zoom.viewport_id != ctx.viewport_id())
+                {
+                    let anchor_screen =
+                        pointer.unwrap_or_else(|| point_position(region, self.point, image_rect));
+                    let zoom = ZoomWindowState::open(
+                        ctx.viewport_id(),
+                        region,
+                        self.point,
+                        anchor_screen,
+                        next_level,
+                        image_rect,
+                        pixels_per_point,
+                        now,
+                    );
+                    if !self.keyboard_focus
+                        && let Some(position) = pointer
+                        && let Some(point) = zoom.layout(image_rect, now).pixel_at_pointer(position)
+                    {
+                        self.point = point;
+                    }
+                    self.zoom_window = Some(zoom);
+                    self.zoom_level = next_level;
+                } else if next_level != self.zoom_level {
+                    if let Some(zoom) = &mut self.zoom_window {
+                        zoom.set_level(next_level, image_rect, pixels_per_point, now);
+                        ctx.request_repaint();
+                    }
+                    self.zoom_level = next_level;
+                }
+            } else {
+                self.zoom_level = adjusted_zoom_level(
+                    self.zoom_level,
+                    zoom_steps,
+                    self.settings.magnifier.maximum_zoom_level,
+                )
+                .max(1);
+            }
+        }
+
         if close {
             close_overlay(ctx);
         }
@@ -146,17 +269,37 @@ impl MagnifierApp {
                     CaptureBackend::Portal => "Wayland portal snapshot",
                     CaptureBackend::File => "image preview",
                 };
-                let style = match self.settings.magnifier.style {
-                    LoupeStyle::Centered => "centered on pointer",
-                    LoupeStyle::Tooltip => "tooltip",
+                let help = if self.is_zoom_window() {
+                    let max_level = self
+                        .settings
+                        .magnifier
+                        .zoom_window_max_level
+                        .clamp(MIN_ZOOM_WINDOW_MAX_LEVEL, MAX_ZOOM_WINDOW_MAX_LEVEL);
+                    let max_factor = zoom_window::zoom_window_factor(i32::from(max_level)) as u32;
+                    if self.zoom_level == 0 {
+                        format!(
+                            "zoom window  •  scroll to zoom in (up to {max_factor}×)  •  Esc closes  •  {source}"
+                        )
+                    } else {
+                        let current = zoom_window::zoom_window_factor(self.zoom_level) as u32;
+                        format!(
+                            "zoom window  •  {current}× / {max_factor}×  •  scroll out to release  •  Esc closes  •  {source}"
+                        )
+                    }
+                } else {
+                    let style = match self.settings.magnifier.style {
+                        LoupeStyle::Centered => "centered on pointer",
+                        LoupeStyle::Tooltip => "tooltip",
+                        LoupeStyle::ZoomWindow => "zoom window",
+                    };
+                    format!(
+                        "{style}  •  wheel zooms  •  Esc closes  •  zoom {}/{}  •  {}×{} grid  •  {source}",
+                        self.zoom_level,
+                        self.settings.magnifier.maximum_zoom_level,
+                        self.settings.magnifier.grid_size,
+                        self.settings.magnifier.grid_size,
+                    )
                 };
-                let help = format!(
-                    "{style}  •  wheel zooms  •  Esc closes  •  zoom {}/{}  •  {}×{} grid  •  {source}",
-                    self.zoom_level,
-                    self.settings.magnifier.maximum_zoom_level,
-                    self.settings.magnifier.grid_size,
-                    self.settings.magnifier.grid_size,
-                );
                 ui.painter().rect_filled(
                     Rect::from_min_max(
                         Pos2::new(available.left() + 10.0, available.bottom() - 36.0),
@@ -172,7 +315,24 @@ impl MagnifierApp {
                     FontId::proportional(13.0),
                     Color32::WHITE,
                 );
-                if view.region.contains(self.point.x, self.point.y) {
+                if self.is_zoom_window() {
+                    let now = Instant::now();
+                    let pointer = ctx.input(|input| input.pointer.hover_pos());
+                    if let Some(layout) = self.zoom_window_layout(ctx.viewport_id(), image_rect, now) {
+                        if layout.animating {
+                            ctx.request_repaint();
+                        }
+                        zoom_window::draw_zoom_window(
+                            ctx,
+                            &self.frame,
+                            &self.texture,
+                            layout,
+                            self.point,
+                            pointer,
+                            self.keyboard_focus,
+                        );
+                    }
+                } else if view.region.contains(self.point.x, self.point.y) {
                     self.draw_loupe(ctx, image_rect, view.region);
                 }
             });

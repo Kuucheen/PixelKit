@@ -1,6 +1,6 @@
 use super::{
-    color32, configure_style, contrasting_text, native_options_with_min_size, panel_frame,
-    spawn_action,
+    color32, configure_style, contrasting_text, copy_text, native_options_with_min_size,
+    panel_frame, spawn_action,
 };
 use crate::{
     APP_NAME,
@@ -443,7 +443,7 @@ impl EditorApp {
             }
             if ui.button("Copy default format").clicked() {
                 let text = format_template(self.selected, self.settings.selected_format());
-                ui.ctx().copy_text(text.clone());
+                copy_text(ui.ctx(), text.clone());
                 self.message(format!("Copied {text}"));
             }
         });
@@ -481,7 +481,7 @@ impl EditorApp {
                         ui.strong(format.name.to_uppercase());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.small_button("Copy").clicked() {
-                                ui.ctx().copy_text(value.clone());
+                                copy_text(ui.ctx(), value.clone());
                             }
                         });
                     });
@@ -490,7 +490,7 @@ impl EditorApp {
                             .sense(egui::Sense::click()),
                     );
                     if response.clicked() {
-                        ui.ctx().copy_text(value);
+                        copy_text(ui.ctx(), value);
                     }
                 });
                 ui.add_space(5.0);
@@ -563,7 +563,7 @@ impl EditorApp {
                                 .sense(egui::Sense::click()),
                         );
                         if response.clicked() {
-                            ui.ctx().copy_text(value.clone());
+                            copy_text(ui.ctx(), value.clone());
                             self.message(format!("Copied {value}"));
                         }
                     });
@@ -609,7 +609,7 @@ impl EditorApp {
                 ui.label(RichText::new(self.selected.name()).weak());
                 if ui.button("Copy default format").clicked() {
                     let text = format_template(self.selected, self.settings.selected_format());
-                    ui.ctx().copy_text(text.clone());
+                    copy_text(ui.ctx(), text.clone());
                     self.message(format!("Copied {text}"));
                 }
             });
