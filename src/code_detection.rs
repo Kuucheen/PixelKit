@@ -75,7 +75,9 @@ pub fn capture_luma(frame: &CaptureFrame) -> Result<Vec<u8>> {
 
     Ok(frame
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|pixel| {
             let alpha = u32::from(pixel[3]);
             let inverse_alpha = 255 - alpha;
