@@ -1,6 +1,6 @@
 use super::{
-    SettingControlText, centered_setting_label, centered_setting_row, configure_style,
-    native_options, panel_frame, rgba_hex_input, spawn_action,
+    SettingControlText, centered_setting_label, centered_setting_row, configure_style, copy_text,
+    native_options, panel_frame, rgba_hex_input, spawn_action, zoom_window,
 };
 use crate::{
     APP_NAME, VERSION,
@@ -8,7 +8,7 @@ use crate::{
     config::{
         ActivationAction, ClickAction, ColorNamePosition, EditorView, EditorViewSwitchPosition,
         History, LoupeStyle, MAGNIFIER_GRID_SIZES, MAX_MAGNIFIER_ZOOM_LEVEL,
-        MAX_PICKER_MAX_ZOOM_LEVEL, RulerMode, Settings, Unit,
+        MAX_PICKER_MAX_ZOOM_LEVEL, RulerMode, Settings, Unit, ZOOM_WINDOW_MAX_LEVELS,
     },
 };
 use eframe::egui::{self, RichText};
@@ -141,7 +141,7 @@ impl HubApp {
             panel_frame().show(&mut columns[1], |ui| {
                 ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
                     ui.heading("Magnifier");
-                    ui.label("A centered grid or tooltip with independent zoom, size, capture, and shortcut settings.");
+                    ui.label("A zoom window, centered grid, or tooltip with independent zoom, capture, and shortcut settings.");
                     ui.add_space(12.0);
                     if ui
                         .add_sized(
@@ -201,7 +201,7 @@ impl HubApp {
                         egui::Button::new(format!("#{}", color.hex())).fill(super::color32(color)),
                     );
                     if response.clicked() {
-                        ui.ctx().copy_text(format!("#{}", color.hex()));
+                        copy_text(ui.ctx(), format!("#{}", color.hex()));
                     }
                     response.on_hover_text(format!("{} — click to copy", color.name()));
                 }
@@ -230,56 +230,84 @@ impl HubApp {
                                 )
                                 .changed();
                         }
-                    });
+                    })
+                    .response
+                    .on_hover_text(
+                        "Zoom window opens a stationary zoomed area on scroll. Centered and Tooltip show a live magnified grid.",
+                    );
                 ui.end_row();
 
-                ui.label("Starting zoom level");
-                let maximum_zoom_level = self.settings.magnifier.maximum_zoom_level;
-                self.dirty |= ui
-                    .add(
-                        egui::DragValue::new(&mut self.settings.magnifier.initial_zoom_level)
-                            .range(1..=maximum_zoom_level)
-                            .speed(1.0),
-                    )
-                    .changed();
-                ui.end_row();
+                if self.settings.magnifier.style == LoupeStyle::ZoomWindow {
+                    ui.label("Maximum zoom");
+                    egui::ComboBox::from_id_salt("magnifier_zoom_window_max_level")
+                        .selected_text(zoom_window::zoom_window_level_label(
+                            self.settings.magnifier.zoom_window_max_level,
+                        ))
+                        .show_ui(ui, |ui| {
+                            for level in ZOOM_WINDOW_MAX_LEVELS {
+                                self.dirty |= ui
+                                    .selectable_value(
+                                        &mut self.settings.magnifier.zoom_window_max_level,
+                                        level,
+                                        zoom_window::zoom_window_level_label(level),
+                                    )
+                                    .changed();
+                            }
+                        })
+                        .response
+                        .on_hover_text(
+                            "Sets the highest magnification for the zoom window while keeping the image sharp (default 8×).",
+                        );
+                    ui.end_row();
+                } else {
+                    ui.label("Starting zoom level");
+                    let maximum_zoom_level = self.settings.magnifier.maximum_zoom_level;
+                    self.dirty |= ui
+                        .add(
+                            egui::DragValue::new(&mut self.settings.magnifier.initial_zoom_level)
+                                .range(1..=maximum_zoom_level)
+                                .speed(1.0),
+                        )
+                        .changed();
+                    ui.end_row();
 
-                ui.label("Maximum zoom level");
-                let maximum_changed = ui
-                    .add(
-                        egui::DragValue::new(&mut self.settings.magnifier.maximum_zoom_level)
-                            .range(1..=MAX_MAGNIFIER_ZOOM_LEVEL)
-                            .speed(1.0),
-                    )
-                    .changed();
-                if maximum_changed {
-                    self.settings.magnifier.initial_zoom_level = self
-                        .settings
-                        .magnifier
-                        .initial_zoom_level
-                        .min(self.settings.magnifier.maximum_zoom_level);
-                    self.dirty = true;
+                    ui.label("Maximum zoom level");
+                    let maximum_changed = ui
+                        .add(
+                            egui::DragValue::new(&mut self.settings.magnifier.maximum_zoom_level)
+                                .range(1..=MAX_MAGNIFIER_ZOOM_LEVEL)
+                                .speed(1.0),
+                        )
+                        .changed();
+                    if maximum_changed {
+                        self.settings.magnifier.initial_zoom_level = self
+                            .settings
+                            .magnifier
+                            .initial_zoom_level
+                            .min(self.settings.magnifier.maximum_zoom_level);
+                        self.dirty = true;
+                    }
+                    ui.end_row();
+
+                    ui.label("Grid size");
+                    egui::ComboBox::from_id_salt("magnifier_grid_size")
+                        .selected_text(format!(
+                            "{}×{} pixels",
+                            self.settings.magnifier.grid_size, self.settings.magnifier.grid_size
+                        ))
+                        .show_ui(ui, |ui| {
+                            for size in MAGNIFIER_GRID_SIZES {
+                                self.dirty |= ui
+                                    .selectable_value(
+                                        &mut self.settings.magnifier.grid_size,
+                                        size,
+                                        format!("{size}×{size} pixels"),
+                                    )
+                                    .changed();
+                            }
+                        });
+                    ui.end_row();
                 }
-                ui.end_row();
-
-                ui.label("Grid size");
-                egui::ComboBox::from_id_salt("magnifier_grid_size")
-                    .selected_text(format!(
-                        "{}×{} pixels",
-                        self.settings.magnifier.grid_size, self.settings.magnifier.grid_size
-                    ))
-                    .show_ui(ui, |ui| {
-                        for size in MAGNIFIER_GRID_SIZES {
-                            self.dirty |= ui
-                                .selectable_value(
-                                    &mut self.settings.magnifier.grid_size,
-                                    size,
-                                    format!("{size}×{size} pixels"),
-                                )
-                                .changed();
-                        }
-                    });
-                ui.end_row();
             });
         self.dirty |= ui
             .checkbox(
@@ -495,7 +523,7 @@ impl HubApp {
         panel_frame().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.heading("Loupe");
-            ui.label(RichText::new("Control the magnified grid and its color details.").weak());
+            ui.label(RichText::new("Control the magnified view and its color details.").weak());
             ui.add_space(8.0);
             egui::Grid::new("picker_loupe_display")
                 .num_columns(2)
@@ -514,7 +542,11 @@ impl HubApp {
                                     )
                                     .changed();
                             }
-                        });
+                        })
+                        .response
+                        .on_hover_text(
+                            "Zoom window opens a stationary zoomed area on scroll so you can select individual pixels. Tooltip and Centered show a live 13×13 loupe.",
+                        );
                     ui.end_row();
                     ui.label("Copied format");
                     egui::ComboBox::from_id_salt("copied_format")
@@ -580,31 +612,60 @@ impl HubApp {
 
             ui.add_space(8.0);
             ui.strong("Magnification");
-            centered_setting_row(ui, |ui| {
-                ui.label("Zoom range");
-                self.dirty |= ui
-                    .checkbox(
-                        &mut self.settings.picker.use_standard_zoom_range,
-                        "Use standard range",
-                    )
-                    .on_hover_text("Limits the loupe to the standard five zoom levels.")
-                    .changed();
-            });
-            let custom_zoom_range = !self.settings.picker.use_standard_zoom_range;
-            let maximum = ui.add_enabled_ui(custom_zoom_range, |ui| {
-                dependent_setting_row(ui, "Maximum level", SettingControlText::Centered, |ui| {
-                    let response = ui.add(
-                        egui::DragValue::new(&mut self.settings.picker.maximum_zoom_level)
-                            .range(1..=MAX_PICKER_MAX_ZOOM_LEVEL)
-                            .speed(1.0),
-                    );
-                    self.dirty |= response.changed();
-                    response
+            if self.settings.picker.loupe_style == LoupeStyle::ZoomWindow {
+                egui::Grid::new("picker_zoom_window_magnification")
+                    .num_columns(2)
+                    .spacing([18.0, 12.0])
+                    .show(ui, |ui| {
+                        ui.label("Maximum zoom");
+                        egui::ComboBox::from_id_salt("zoom_window_max_level")
+                            .selected_text(zoom_window::zoom_window_level_label(
+                                self.settings.picker.zoom_window_max_level,
+                            ))
+                            .show_ui(ui, |ui| {
+                                for level in ZOOM_WINDOW_MAX_LEVELS {
+                                    self.dirty |= ui
+                                        .selectable_value(
+                                            &mut self.settings.picker.zoom_window_max_level,
+                                            level,
+                                            zoom_window::zoom_window_level_label(level),
+                                        )
+                                        .changed();
+                                }
+                            })
+                            .response
+                            .on_hover_text(
+                                "Sets the highest magnification for the zoom window while keeping the image sharp (default 8×).",
+                            );
+                        ui.end_row();
+                    });
+            } else {
+                centered_setting_row(ui, |ui| {
+                    ui.label("Zoom range");
+                    self.dirty |= ui
+                        .checkbox(
+                            &mut self.settings.picker.use_standard_zoom_range,
+                            "Use standard range",
+                        )
+                        .on_hover_text("Limits the loupe to the standard five zoom levels.")
+                        .changed();
                 });
-            });
-            maximum
-                .response
-                .on_disabled_hover_text("Turn off the standard zoom range to customize this.");
+                let custom_zoom_range = !self.settings.picker.use_standard_zoom_range;
+                let maximum = ui.add_enabled_ui(custom_zoom_range, |ui| {
+                    dependent_setting_row(ui, "Maximum level", SettingControlText::Centered, |ui| {
+                        let response = ui.add(
+                            egui::DragValue::new(&mut self.settings.picker.maximum_zoom_level)
+                                .range(1..=MAX_PICKER_MAX_ZOOM_LEVEL)
+                                .speed(1.0),
+                        );
+                        self.dirty |= response.changed();
+                        response
+                    });
+                });
+                maximum
+                    .response
+                    .on_disabled_hover_text("Turn off the standard zoom range to customize this.");
+            }
         });
     }
 

@@ -5,6 +5,7 @@ mod magnifier;
 mod picker;
 mod ruler;
 mod scanner;
+mod zoom_window;
 
 use crate::{
     APP_ID, APP_NAME,
@@ -17,6 +18,7 @@ use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, Vec2, Viewpo
 use std::{
     process::{Command, Stdio},
     sync::{Arc, OnceLock},
+    time::{Duration, Instant},
 };
 
 pub use editor::run_editor;
@@ -349,14 +351,60 @@ fn spawn_editor(color: Rgb) -> Result<()> {
     Ok(())
 }
 
-fn copy_text(ctx: &egui::Context, value: String) {
-    // The egui path integrates with the active Wayland/X11 event loop. Arboard
-    // is also attempted so clipboard managers can retain the value when a
-    // pick-and-close action immediately exits the overlay.
-    ctx.copy_text(value.clone());
-    if let Ok(mut clipboard) = arboard::Clipboard::new() {
-        let _ = clipboard.set_text(value);
+/// Internal detached helper invoked as `pixelkit __serve-clipboard`.
+/// Reads UTF-8 text from stdin and serves the Wayland/X11 selection until
+/// another application replaces the clipboard, allowing short-lived overlays
+/// to exit immediately without wiping the copied text.
+pub fn serve_clipboard() -> Result<()> {
+    use arboard::SetExtLinux as _;
+    use std::io::Read as _;
+
+    let mut text = String::new();
+    std::io::stdin().read_to_string(&mut text)?;
+    if text.is_empty() {
+        return Ok(());
     }
+    let mut clipboard = arboard::Clipboard::new()?;
+    clipboard.set().wait().text(text)?;
+    Ok(())
+}
+
+fn spawn_clipboard_helper(value: &str) {
+    use std::io::Write as _;
+
+    if value.is_empty() {
+        return;
+    }
+    let Ok(executable) = std::env::current_exe() else {
+        return;
+    };
+    let Ok(mut child) = Command::new(executable)
+        .arg("__serve-clipboard")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(value.as_bytes());
+    }
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+}
+
+fn copy_text(ctx: &egui::Context, value: String) {
+    // Immediate copy through the active Wayland/X11 window so compositors
+    // without data-control protocols (such as GNOME Wayland) receive it right
+    // away, followed shortly after the frame by a detached clipboard holder so
+    // the value survives after the window closes.
+    ctx.copy_text(value.clone());
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(30));
+        spawn_clipboard_helper(&value);
+    });
 }
 
 #[derive(Clone, Copy)]
@@ -594,11 +642,64 @@ fn capture_tile_regions(
     regions
 }
 
-/// Converts raw wheel events into intentional, device-independent steps.
-/// Egui deliberately smooths notched mouse wheels over several frames; that is
-/// pleasant for scrolling, but would turn one notch into many zoom changes.
-fn wheel_steps(ctx: &egui::Context, smooth_remainder: &mut f32) -> i32 {
-    let events = ctx.input(|input| {
+const SMOOTH_WHEEL_EVENT_LIMIT: f32 = 80.0;
+const SMOOTH_WHEEL_STEP_POINTS: f32 = 36.0;
+const SMOOTH_ZOOM_STEP_POINTS: f32 = 54.0;
+const SMOOTH_ZOOM_COOLDOWN: Duration = Duration::from_millis(120);
+
+/// Tracks raw scroll events for discrete zoom levels so notched mouse wheels
+/// stay instant while continuous trackpad gestures step predictably instead of
+/// jumping straight to maximum zoom on one flick.
+#[derive(Debug, Default)]
+struct PacedWheelTracker {
+    smooth_remainder: f32,
+    last_smooth_direction: i32,
+    last_smooth_step: Option<Instant>,
+}
+
+impl PacedWheelTracker {
+    fn steps(&mut self, ctx: &egui::Context, now: Instant) -> i32 {
+        let events = raw_wheel_events(ctx);
+        events
+            .into_iter()
+            .map(|(unit, delta)| self.event_steps(unit, delta, now))
+            .sum()
+    }
+
+    fn event_steps(&mut self, unit: egui::MouseWheelUnit, delta: f32, now: Instant) -> i32 {
+        if !delta.is_finite() || delta == 0.0 {
+            return 0;
+        }
+        if unit != egui::MouseWheelUnit::Point || delta.abs() >= SMOOTH_WHEEL_EVENT_LIMIT {
+            self.smooth_remainder = 0.0;
+            self.last_smooth_direction = 0;
+            self.last_smooth_step = None;
+            return delta.signum() as i32;
+        }
+        let direction = delta.signum() as i32;
+        if self.last_smooth_direction != 0 && self.last_smooth_direction != direction {
+            self.smooth_remainder = 0.0;
+            self.last_smooth_step = None;
+        }
+        self.last_smooth_direction = direction;
+        if self
+            .last_smooth_step
+            .is_some_and(|last| now.saturating_duration_since(last) < SMOOTH_ZOOM_COOLDOWN)
+        {
+            return 0;
+        }
+        self.smooth_remainder += delta;
+        if self.smooth_remainder.abs() >= SMOOTH_ZOOM_STEP_POINTS {
+            self.smooth_remainder = 0.0;
+            self.last_smooth_step = Some(now);
+            return direction;
+        }
+        0
+    }
+}
+
+fn raw_wheel_events(ctx: &egui::Context) -> Vec<(egui::MouseWheelUnit, f32)> {
+    ctx.input(|input| {
         input
             .events
             .iter()
@@ -608,28 +709,34 @@ fn wheel_steps(ctx: &egui::Context, smooth_remainder: &mut f32) -> i32 {
                 }
                 _ => None,
             })
-            .collect::<Vec<_>>()
-    });
-    events
+            .collect()
+    })
+}
+
+/// Converts raw wheel events into intentional, device-independent steps.
+/// Egui deliberately smooths notched mouse wheels over several frames; that is
+/// pleasant for scrolling, but would turn one notch into many zoom changes.
+fn wheel_steps(ctx: &egui::Context, smooth_remainder: &mut f32) -> i32 {
+    raw_wheel_events(ctx)
         .into_iter()
         .map(|(unit, delta)| wheel_event_steps(unit, delta, smooth_remainder))
         .sum()
 }
 
 fn wheel_event_steps(unit: egui::MouseWheelUnit, delta: f32, smooth_remainder: &mut f32) -> i32 {
-    const SMOOTH_EVENT_LIMIT: f32 = 8.0;
-    const SMOOTH_STEP_POINTS: f32 = 12.0;
-
     if !delta.is_finite() || delta == 0.0 {
         return 0;
     }
-    if unit != egui::MouseWheelUnit::Point || delta.abs() >= SMOOTH_EVENT_LIMIT {
+    if unit != egui::MouseWheelUnit::Point || delta.abs() >= SMOOTH_WHEEL_EVENT_LIMIT {
         *smooth_remainder = 0.0;
         return delta.signum() as i32;
     }
+    if *smooth_remainder != 0.0 && smooth_remainder.signum() != delta.signum() {
+        *smooth_remainder = 0.0;
+    }
     *smooth_remainder += delta;
-    let steps = (*smooth_remainder / SMOOTH_STEP_POINTS).trunc() as i32;
-    *smooth_remainder -= steps as f32 * SMOOTH_STEP_POINTS;
+    let steps = (*smooth_remainder / SMOOTH_WHEEL_STEP_POINTS).trunc() as i32;
+    *smooth_remainder -= steps as f32 * SMOOTH_WHEEL_STEP_POINTS;
     steps
 }
 
@@ -988,17 +1095,78 @@ mod tests {
     fn smooth_touchpad_events_accumulate_gradually() {
         let mut remainder = 0.0;
         assert_eq!(
-            wheel_event_steps(egui::MouseWheelUnit::Point, 4.0, &mut remainder),
+            wheel_event_steps(egui::MouseWheelUnit::Point, 12.0, &mut remainder),
             0
         );
         assert_eq!(
-            wheel_event_steps(egui::MouseWheelUnit::Point, 4.0, &mut remainder),
+            wheel_event_steps(egui::MouseWheelUnit::Point, 12.0, &mut remainder),
             0
         );
         assert_eq!(
-            wheel_event_steps(egui::MouseWheelUnit::Point, 4.0, &mut remainder),
+            wheel_event_steps(egui::MouseWheelUnit::Point, 12.0, &mut remainder),
             1
         );
         assert_eq!(remainder, 0.0);
+    }
+
+    #[test]
+    fn paced_zoom_absorbs_trackpad_flick_bursts_while_keeping_notches_instant() {
+        let mut tracker = PacedWheelTracker::default();
+        let t0 = Instant::now();
+
+        // A single brisk trackpad flick sending 10 rapid events of +20pt (= +200pt)
+        // steps once instead of jumping straight to maximum zoom.
+        let mut steps = 0;
+        for i in 0..10 {
+            steps += tracker.event_steps(
+                egui::MouseWheelUnit::Point,
+                20.0,
+                t0 + Duration::from_millis(i * 8),
+            );
+        }
+        assert_eq!(steps, 1);
+
+        // Continuing to scroll after the cooldown cleanly advances the next step.
+        let t_next = t0 + Duration::from_millis(200);
+        assert_eq!(
+            tracker.event_steps(egui::MouseWheelUnit::Point, 30.0, t_next),
+            0
+        );
+        assert_eq!(
+            tracker.event_steps(
+                egui::MouseWheelUnit::Point,
+                30.0,
+                t_next + Duration::from_millis(8)
+            ),
+            1
+        );
+
+        // Reversing direction immediately drops the cooldown so zooming back out feels crisp.
+        assert_eq!(
+            tracker.event_steps(
+                egui::MouseWheelUnit::Point,
+                -54.0,
+                t_next + Duration::from_millis(16)
+            ),
+            -1
+        );
+
+        // Notched mouse wheel events are never throttled.
+        assert_eq!(
+            tracker.event_steps(
+                egui::MouseWheelUnit::Line,
+                1.0,
+                t_next + Duration::from_millis(20)
+            ),
+            1
+        );
+        assert_eq!(
+            tracker.event_steps(
+                egui::MouseWheelUnit::Line,
+                1.0,
+                t_next + Duration::from_millis(25)
+            ),
+            1
+        );
     }
 }
