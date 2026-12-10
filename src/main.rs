@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use pixelkit::{
-    APP_NAME, VERSION,
+    APP_NAME, VERSION, capture,
     color::{FORMAT_NAMES, Rgb, format_named},
     config::{EditorView, history_path, settings_path},
     daemon, ui,
@@ -10,6 +10,11 @@ use std::{env, path::PathBuf};
 fn main() {
     if let Err(error) = run() {
         eprintln!("{APP_NAME}: {error:#}");
+        if capture::is_capture_cancelled(&error) {
+            // Dismissing the compositor's screenshot dialog is a normal way
+            // to abandon a tool, not a failure worth an error window.
+            std::process::exit(1);
+        }
         let command = env::args().nth(1).unwrap_or_else(|| "settings".into());
         let graphical_command = matches!(
             command.as_str(),

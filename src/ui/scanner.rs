@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     APP_ID, APP_NAME,
-    capture::{CaptureFrame, CaptureRegion, capture_screen},
+    capture::{CaptureFrame, CaptureRegion, capture_screen, recapture_failure},
     code_detection::{DetectedCode, SourceRect, capture_luma, detect_codes_in_luma_with_updates},
     config::{DEFAULT_SCANNER_HIGHLIGHT_COLOR, Settings},
 };
@@ -52,7 +52,8 @@ enum ScanMessage {
 }
 
 struct RefreshTask {
-    receiver: Receiver<std::result::Result<CaptureFrame, String>>,
+    /// `Err(None)` means the user dismissed the screenshot dialog.
+    receiver: Receiver<std::result::Result<CaptureFrame, Option<String>>>,
     started: Instant,
 }
 
@@ -124,8 +125,7 @@ impl ScannerApp {
                 // Submit a transparent overlay frame before asking the
                 // compositor for a new screenshot.
                 thread::sleep(Duration::from_millis(160));
-                let result =
-                    capture_screen(interactive, fallback_dpi).map_err(|error| format!("{error:#}"));
+                let result = capture_screen(interactive, fallback_dpi).map_err(recapture_failure);
                 let _ = sender.send(result);
             }) {
             Ok(_) => {
@@ -153,12 +153,12 @@ impl ScannerApp {
             match task.receiver.try_recv() {
                 Ok(result) => finished = Some(result),
                 Err(TryRecvError::Disconnected) => {
-                    finished = Some(Err("the capture worker stopped unexpectedly".into()));
+                    finished = Some(Err(Some("the capture worker stopped unexpectedly".into())));
                 }
                 Err(TryRecvError::Empty) if task.started.elapsed() >= REFRESH_TIMEOUT => {
-                    finished = Some(Err(
+                    finished = Some(Err(Some(
                         "recapture timed out while waiting for the desktop portal".into(),
-                    ));
+                    )));
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -170,7 +170,7 @@ impl ScannerApp {
                 Ok(frame) if frame.width > 0 && frame.height > 0 => {
                     self.frame = frame;
                     self.texture.update(ctx, &self.frame);
-                    self.overlay = OverlayPlan::new(&self.frame);
+                    self.overlay = self.overlay.recaptured(&self.frame);
                     match start_scan(&self.frame) {
                         Ok(task) => {
                             self.scan_task = Some(task);
@@ -180,7 +180,13 @@ impl ScannerApp {
                     }
                 }
                 Ok(_) => self.warning = Some("Recapture returned an empty image".into()),
-                Err(error) => self.warning = Some(format!("Recapture failed: {error}")),
+                Err(Some(error)) => self.warning = Some(format!("Recapture failed: {error}")),
+                // Recapture cleared the previous results; restore them by
+                // scanning the unchanged frame again.
+                Err(None) => match start_scan(&self.frame) {
+                    Ok(task) => self.scan_task = Some(task),
+                    Err(error) => self.warning = Some(error),
+                },
             }
             ctx.request_repaint();
         }

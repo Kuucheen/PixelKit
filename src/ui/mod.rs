@@ -111,8 +111,10 @@ struct OverlayPlan {
 
 impl OverlayPlan {
     fn new(frame: &CaptureFrame) -> Self {
+        // One monitor needs no per-monitor placement: the plain fullscreen
+        // window covers it on any backend without a staging step.
         if let Some(layout) = &frame.desktop_layout
-            && !layout.monitors.is_empty()
+            && layout.monitors.len() > 1
             && layout.scale_factor.is_finite()
             && layout.scale_factor > 0.0
         {
@@ -123,6 +125,10 @@ impl OverlayPlan {
             };
         }
 
+        Self::single(frame)
+    }
+
+    fn single(frame: &CaptureFrame) -> Self {
         Self {
             views: vec![OverlayView {
                 viewport_id: egui::ViewportId::ROOT,
@@ -131,6 +137,18 @@ impl OverlayPlan {
                 size: Vec2::new(frame.width as f32, frame.height as f32),
             }],
             separate_monitor_windows: false,
+        }
+    }
+
+    /// The plan for a recaptured frame. A tool that started with one
+    /// fullscreen window may be running on native Wayland, where per-monitor
+    /// placement is impossible, so it never switches to monitor windows.
+    fn recaptured(&self, frame: &CaptureFrame) -> Self {
+        let plan = Self::new(frame);
+        if plan.separate_monitor_windows && !self.separate_monitor_windows {
+            Self::single(frame)
+        } else {
+            plan
         }
     }
 
@@ -152,7 +170,10 @@ impl OverlayPlan {
     fn apply_view_geometry(&self, ctx: &egui::Context, view: OverlayView) {
         let viewport = ctx.input(|input| input.viewport().clone());
         if self.separate_monitor_windows {
-            let target = Rect::from_min_size(view.position, view.size);
+            // egui reports and applies window geometry with this window's
+            // own scale, which can differ from the layout's scale on
+            // mixed-DPI desktops.
+            let target = monitor_target_rect(view.region, ctx.pixels_per_point());
             let on_target_monitor = viewport
                 .outer_rect
                 .is_some_and(|rect| target.contains(rect.center()));
@@ -165,8 +186,9 @@ impl OverlayPlan {
             if on_target_monitor {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
             } else {
-                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(view.position));
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(view.size));
+                let staging = monitor_staging_rect(target);
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(staging.min));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(staging.size()));
             }
         } else if viewport.fullscreen != Some(true) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
@@ -203,13 +225,38 @@ fn monitor_overlay_views(layout: &DesktopLayout) -> Vec<OverlayView> {
         .collect()
 }
 
+/// Where a monitor overlay window waits before it goes fullscreen: half the
+/// monitor, centered. Mutter keeps a non-fullscreen window entirely inside a
+/// monitor's work area, so a window as large as a monitor with a top bar is
+/// moved to another monitor and never reaches its target.
+fn monitor_staging_rect(monitor: Rect) -> Rect {
+    let size = (monitor.size() * 0.5).max(Vec2::splat(1.0));
+    Rect::from_center_size(monitor.center(), size)
+}
+
+/// A monitor's physical capture region in the logical points of a window
+/// whose scale is `pixels_per_point`.
+fn monitor_target_rect(region: CaptureRegion, pixels_per_point: f32) -> Rect {
+    let scale = if pixels_per_point.is_finite() && pixels_per_point > 0.0 {
+        pixels_per_point
+    } else {
+        1.0
+    };
+    Rect::from_min_size(
+        Pos2::new(region.x as f32 / scale, region.y as f32 / scale),
+        Vec2::new(region.width as f32 / scale, region.height as f32 / scale),
+    )
+}
+
 fn monitor_viewport(title: &str, view: OverlayView) -> ViewportBuilder {
+    let staging = monitor_staging_rect(Rect::from_min_size(view.position, view.size));
+    // Not marked non-resizable: on X11 that pins min/max size hints to the
+    // staging size and Mutter then refuses to make the window fullscreen.
     ViewportBuilder::default()
         .with_app_id(APP_ID)
         .with_title(title)
-        .with_position(view.position)
-        .with_inner_size(view.size)
-        .with_resizable(false)
+        .with_position(staging.min)
+        .with_inner_size(staging.size())
         .with_decorations(false)
         .with_always_on_top()
         .with_icon(app_icon())
@@ -726,6 +773,101 @@ fn panel_frame() -> egui::Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn monitor_staging_rect_fits_inside_its_monitor_work_area() {
+        // Two side-by-side 1920x1080 monitors where only the left one has a
+        // 32 px top bar (GNOME). A staged window must sit entirely inside its
+        // own monitor's work area so Mutter does not relocate it.
+        let layout = DesktopLayout {
+            width: 3840,
+            height: 1080,
+            scale_factor: 1.0,
+            monitors: vec![
+                CaptureRegion {
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+                CaptureRegion {
+                    x: 1920,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+            ],
+            active_monitor: 0,
+        };
+        for view in monitor_overlay_views(&layout) {
+            let monitor = Rect::from_min_size(view.position, view.size);
+            let work_area = Rect::from_min_max(monitor.min + Vec2::new(0.0, 32.0), monitor.max);
+            let staging = monitor_staging_rect(monitor);
+            assert!(
+                work_area.contains_rect(staging),
+                "{staging:?} outside {work_area:?}"
+            );
+            assert!(monitor.contains(staging.center()));
+        }
+    }
+
+    #[test]
+    fn monitor_targets_follow_each_window_scale() {
+        let right = CaptureRegion {
+            x: 3840,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        // A 1x window and a 2x window must each compare against the same
+        // physical monitor expressed in their own logical points.
+        assert_eq!(
+            monitor_target_rect(right, 1.0),
+            Rect::from_min_size(Pos2::new(3840.0, 0.0), Vec2::new(1920.0, 1080.0))
+        );
+        assert_eq!(
+            monitor_target_rect(right, 2.0),
+            Rect::from_min_size(Pos2::new(1920.0, 0.0), Vec2::new(960.0, 540.0))
+        );
+        assert_eq!(
+            monitor_target_rect(right, 0.0),
+            monitor_target_rect(right, 1.0)
+        );
+    }
+
+    #[test]
+    fn single_monitor_and_recaptured_wayland_plans_stay_one_window() {
+        let monitor = |x| CaptureRegion {
+            x,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let frame = |monitors: Vec<CaptureRegion>| CaptureFrame {
+            width: 1920 * monitors.len() as u32,
+            height: 1080,
+            rgba: Vec::new(),
+            dpi: 96.0,
+            backend: crate::capture::CaptureBackend::Portal,
+            desktop_layout: Some(DesktopLayout {
+                width: 1920 * monitors.len() as u32,
+                height: 1080,
+                scale_factor: 1.0,
+                monitors,
+                active_monitor: 0,
+            }),
+        };
+        let single = OverlayPlan::new(&frame(vec![monitor(0)]));
+        assert!(!single.separate_monitor_windows);
+        let dual = frame(vec![monitor(0), monitor(1920)]);
+        assert!(OverlayPlan::new(&dual).separate_monitor_windows);
+        assert!(!single.recaptured(&dual).separate_monitor_windows);
+        assert!(
+            OverlayPlan::new(&dual)
+                .recaptured(&dual)
+                .separate_monitor_windows
+        );
+    }
 
     #[test]
     fn rgba_hex_round_trip_preserves_alpha_and_transparent_rgb() {

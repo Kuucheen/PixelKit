@@ -55,6 +55,9 @@ struct PickerApp {
     last_pointer: Option<(egui::ViewportId, Pos2)>,
     zoom_level: i32,
     wheel_remainder: f32,
+    /// The mouse button pressed inside the picker, so a pick happens on its
+    /// release even when the press was long or the pointer drifted.
+    pressed_button: Option<egui::PointerButton>,
     completed: bool,
 }
 
@@ -80,6 +83,7 @@ impl PickerApp {
             last_pointer: None,
             zoom_level: 2,
             wheel_remainder: 0.0,
+            pressed_button: None,
             completed: false,
         }
     }
@@ -103,20 +107,11 @@ impl PickerApp {
                 self.last_pointer = Some((ctx.viewport_id(), position));
             }
         }
-        let (
-            left,
-            right,
-            up,
-            down,
-            enter,
-            space,
-            escape,
-            backspace,
-            primary,
-            middle,
-            secondary,
-            shift,
-        ) = ctx.input(|input| {
+        let released = self.released_button(ctx);
+        let primary = released == Some(egui::PointerButton::Primary);
+        let middle = released == Some(egui::PointerButton::Middle);
+        let secondary = released == Some(egui::PointerButton::Secondary);
+        let (left, right, up, down, enter, space, escape, backspace, shift) = ctx.input(|input| {
             (
                 input.key_pressed(egui::Key::ArrowLeft),
                 input.key_pressed(egui::Key::ArrowRight),
@@ -126,9 +121,6 @@ impl PickerApp {
                 input.key_pressed(egui::Key::Space),
                 input.key_pressed(egui::Key::Escape),
                 input.key_pressed(egui::Key::Backspace),
-                input.pointer.button_clicked(egui::PointerButton::Primary),
-                input.pointer.button_clicked(egui::PointerButton::Middle),
-                input.pointer.button_clicked(egui::PointerButton::Secondary),
                 input.modifiers.shift,
             )
         });
@@ -163,6 +155,30 @@ impl PickerApp {
         } else if secondary {
             self.finish(ctx, self.settings.picker.secondary_click);
         }
+    }
+
+    /// egui's `button_clicked` ignores presses held longer than 0.8 s or
+    /// moved more than 6 points, which careful aiming with a touchpad or pen
+    /// easily exceeds. Any press that started in the picker picks on release.
+    fn released_button(&mut self, ctx: &egui::Context) -> Option<egui::PointerButton> {
+        const BUTTONS: [egui::PointerButton; 3] = [
+            egui::PointerButton::Primary,
+            egui::PointerButton::Middle,
+            egui::PointerButton::Secondary,
+        ];
+        ctx.input(|input| {
+            let mut released = None;
+            for button in BUTTONS {
+                if input.pointer.button_pressed(button) {
+                    self.pressed_button = Some(button);
+                }
+                if input.pointer.button_released(button) && self.pressed_button == Some(button) {
+                    self.pressed_button = None;
+                    released = Some(button);
+                }
+            }
+            released
+        })
     }
 
     fn finish(&mut self, ctx: &egui::Context, action: ClickAction) {

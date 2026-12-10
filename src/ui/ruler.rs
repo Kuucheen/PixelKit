@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     APP_NAME,
-    capture::{CaptureBackend, CaptureFrame, CaptureRegion, capture_screen},
+    capture::{CaptureBackend, CaptureFrame, CaptureRegion, capture_screen, recapture_failure},
     config::{RulerMode, Settings},
     measurement::{MeasureRect, Point, detect_edges},
 };
@@ -47,7 +47,8 @@ struct MeasurementRecord {
 }
 
 struct RefreshTask {
-    receiver: Receiver<Result<CaptureFrame, String>>,
+    /// `Err(None)` means the user dismissed the screenshot dialog.
+    receiver: Receiver<Result<CaptureFrame, Option<String>>>,
     started: Instant,
 }
 
@@ -208,8 +209,7 @@ impl RulerApp {
                 // Give the event loop time to submit one fully transparent
                 // frame so PixelKit is not included in its own screenshot.
                 thread::sleep(Duration::from_millis(160));
-                let result =
-                    capture_screen(interactive, fallback_dpi).map_err(|error| format!("{error:#}"));
+                let result = capture_screen(interactive, fallback_dpi).map_err(recapture_failure);
                 let _ = sender.send(result);
             }) {
             Ok(_) => {
@@ -234,12 +234,12 @@ impl RulerApp {
             match task.receiver.try_recv() {
                 Ok(result) => finished = Some(result),
                 Err(TryRecvError::Disconnected) => {
-                    finished = Some(Err("the capture worker stopped unexpectedly".into()));
+                    finished = Some(Err(Some("the capture worker stopped unexpectedly".into())));
                 }
                 Err(TryRecvError::Empty) if task.started.elapsed() >= REFRESH_TIMEOUT => {
-                    finished = Some(Err(
+                    finished = Some(Err(Some(
                         "recapture timed out while waiting for the desktop portal".into(),
-                    ));
+                    )));
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -251,7 +251,7 @@ impl RulerApp {
                 Ok(frame) if frame.width > 0 && frame.height > 0 => {
                     self.frame = frame;
                     self.texture.update(ctx, &self.frame);
-                    self.overlay = OverlayPlan::new(&self.frame);
+                    self.overlay = self.overlay.recaptured(&self.frame);
                     self.point.x = self.point.x.min(self.frame.width - 1);
                     self.point.y = self.point.y.min(self.frame.height - 1);
                     self.drag_start = None;
@@ -260,9 +260,10 @@ impl RulerApp {
                     self.capture_warning = None;
                 }
                 Ok(_) => self.capture_warning = Some("Recapture returned an empty image".into()),
-                Err(error) => {
+                Err(Some(error)) => {
                     self.capture_warning = Some(format!("Recapture failed: {error}"));
                 }
+                Err(None) => {}
             }
             ctx.request_repaint();
         }

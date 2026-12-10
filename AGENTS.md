@@ -88,6 +88,17 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
 - Ruler **Recapture** uses a worker thread, waits briefly for one transparent
   overlay frame, polls through a channel, and has a 90-second recovery timeout.
   Preserve the transparent frame so PixelKit does not photograph itself.
+- GNOME answers a non-interactive Screenshot request with a bare
+  `ResponseError::Other` when the permission store has no grant (or a stored
+  denial), and GNOME Shell also refuses the access dialog when PixelKit is
+  not the focused app (every shortcut launch). `capture_portal` retries such
+  refusals once with the interactive dialog. A user cancellation is never
+  retried; xdg-desktop-portal-gnome reports Escape in the interactive dialog
+  as `Other`, so a failed interactive request becomes `CaptureCancelled` and
+  exits without an error window. The XWayland fallback runs only when the
+  portal is unreachable, not when it answered. Rootless XWayland rejects
+  root-window `GetImage` with `BadMatch`, so the portal error stays the primary
+  message when the XWayland fallback also fails.
 - Wayland ruler content is a snapshot. Manual Recapture / `R` is intentional;
   continuous capture is limited to X11.
 - Scanner detection runs off the egui thread. Scanner Recapture follows the
@@ -107,6 +118,28 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
 - The picker and standalone magnifier must use the shared loupe renderer. The
   magnifier can keep its grid centered on the live pointer or use tooltip
   placement. Magnifier modes intentionally omit picker color details.
+- Per-monitor overlay windows are used only when a full-desktop capture spans
+  more than one monitor; one monitor uses the plain fullscreen window on any
+  backend. Recapture never switches a running single-window (possibly native
+  Wayland) tool to per-monitor windows (`OverlayPlan::recaptured`). Window
+  placement targets are computed with each window's own `pixels_per_point`
+  because egui reports and applies geometry in that window's scale.
+- Monitor overlay windows start at half size, centered in their target
+  monitor, and only then go fullscreen. Mutter keeps a non-fullscreen window
+  inside a monitor's work area, so a monitor-sized window aimed at a monitor
+  with a top bar was moved onto another monitor and never went fullscreen,
+  leaving the first monitor uncovered and clicks there ignored. Do not mark
+  these windows non-resizable: on X11 that pins min/max size hints and Mutter
+  then refuses fullscreen.
+- GNOME/Mutter keeps text clipboard contents after the owning process exits
+  (verified on GNOME Shell 50.1), so pick-and-close copies survive there.
+- The picker acts on a mouse button's release after a press inside the
+  picker, not on egui's `button_clicked`, which ignores presses held longer
+  than 0.8 s or moved more than 6 points. On GNOME 50.1 the old picker
+  silently ignored a 1.5 s held click.
+- Ruler and scanner recapture workers report a dismissed screenshot dialog as
+  `Err(None)` (`capture::recapture_failure`), keeping the previous frame and
+  results without a warning.
 - Picker Escape/Backspace closes without picking. Escape also closes the color
   editor opened after a pick.
 - Ruler mode icons are painter-drawn vectors. Do not replace them with Unicode

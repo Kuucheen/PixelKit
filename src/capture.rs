@@ -158,6 +158,29 @@ pub fn is_wayland_session() -> bool {
         || env::var("XDG_SESSION_TYPE").is_ok_and(|value| value.eq_ignore_ascii_case("wayland"))
 }
 
+/// The user dismissed the compositor's screenshot dialog. Callers exit or
+/// keep their previous frame quietly instead of reporting a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureCancelled;
+
+impl std::fmt::Display for CaptureCancelled {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("the screenshot was cancelled")
+    }
+}
+
+impl std::error::Error for CaptureCancelled {}
+
+pub fn is_capture_cancelled(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| cause.is::<CaptureCancelled>())
+}
+
+/// Recapture workers report `None` for a dismissed screenshot dialog so the
+/// tool keeps its previous frame without a warning.
+pub fn recapture_failure(error: anyhow::Error) -> Option<String> {
+    (!is_capture_cancelled(&error)).then(|| format!("{error:#}"))
+}
+
 pub fn capture_screen(interactive_portal: bool, fallback_dpi: f32) -> Result<CaptureFrame> {
     let force_portal = env::var_os("PIXELKIT_FORCE_PORTAL").is_some();
     if !force_portal && !is_wayland_session() && env::var_os("DISPLAY").is_some() {
@@ -165,8 +188,16 @@ pub fn capture_screen(interactive_portal: bool, fallback_dpi: f32) -> Result<Cap
     }
     match capture_portal(interactive_portal, fallback_dpi) {
         Ok(frame) => Ok(frame),
+        // A dismissed dialog is the user's answer, not a portal failure.
+        Err(error) if is_capture_cancelled(&error) => Err(error),
         Err(portal_error) if env::var_os("DISPLAY").is_some() && !force_portal => {
-            capture_x11().with_context(|| format!("Wayland screenshot portal failed ({portal_error:#}); XWayland fallback also failed"))
+            // Rootless XWayland normally rejects root-window reads, so keep
+            // the portal failure as the primary, actionable message.
+            capture_x11().map_err(|x11_error| {
+                anyhow!(
+                    "Wayland screenshot portal failed: {portal_error:#}\n\nThe XWayland fallback is also unavailable: {x11_error:#}"
+                )
+            })
         }
         Err(error) => Err(error).context("Wayland screenshot portal failed; ensure xdg-desktop-portal and a desktop portal backend are installed"),
     }
@@ -176,34 +207,78 @@ fn capture_portal(interactive: bool, fallback_dpi: f32) -> Result<CaptureFrame> 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let uri = runtime.block_on(async {
-        // Do not use ashpd's process-global cached connection here. Recapture
-        // runs on a fresh worker/runtime and a connection owned by an earlier
-        // short-lived runtime can no longer make progress.
-        let connection = ashpd::zbus::Connection::session().await?;
-        if let Ok(app_id) = APP_ID.parse()
-            && let Err(error) =
-                ashpd::register_host_app_with_connection(connection.clone(), app_id).await
-        {
-            // Screenshot works for host applications without a persistent
-            // identity on older portals, so registration is best-effort here.
-            eprintln!("PixelKit: could not register screenshot portal identity: {error}");
+    let mut requested_interactive = interactive;
+    let uri = match runtime.block_on(request_portal_screenshot(interactive)) {
+        Err(error) if retry_interactively(interactive, &error) => {
+            // GNOME answers a non-interactive request with a bare failure when
+            // the permission store has no grant, holds a stored denial, or
+            // GNOME Shell refuses the access dialog because PixelKit is not
+            // the focused app (always true for shortcut launches). The
+            // interactive flow skips that permission check because the user
+            // confirms the capture in the compositor's own dialog.
+            eprintln!(
+                "PixelKit: non-interactive screenshot was refused ({error}); retrying with the portal dialog"
+            );
+            requested_interactive = true;
+            runtime.block_on(request_portal_screenshot(true))
         }
-        let response = ashpd::desktop::screenshot::Screenshot::request()
-            .interactive(interactive)
-            .modal(false)
-            .connection(Some(connection))
-            .send()
-            .await?
-            .response()?;
-        Ok::<String, ashpd::Error>(response.uri().as_str().to_owned())
-    })?;
+        result => result,
+    }
+    .map_err(|error| portal_error(requested_interactive, error))?;
     let path = file_uri_to_path(&uri)?;
     let mut frame = CaptureFrame::from_path(&path, fallback_dpi)?;
     frame.backend = CaptureBackend::Portal;
     frame.desktop_layout =
         x11_desktop_layout().filter(|layout| layout.matches_capture(frame.width, frame.height));
     Ok(frame)
+}
+
+async fn request_portal_screenshot(interactive: bool) -> Result<String, ashpd::Error> {
+    // Do not use ashpd's process-global cached connection here. Recapture
+    // runs on a fresh worker/runtime and a connection owned by an earlier
+    // short-lived runtime can no longer make progress.
+    let connection = ashpd::zbus::Connection::session().await?;
+    if let Ok(app_id) = APP_ID.parse()
+        && let Err(error) =
+            ashpd::register_host_app_with_connection(connection.clone(), app_id).await
+    {
+        // Screenshot works for host applications without a persistent
+        // identity on older portals, so registration is best-effort here.
+        eprintln!("PixelKit: could not register screenshot portal identity: {error}");
+    }
+    let response = ashpd::desktop::screenshot::Screenshot::request()
+        .interactive(interactive)
+        .modal(false)
+        .connection(Some(connection))
+        .send()
+        .await?
+        .response()?;
+    Ok(response.uri().as_str().to_owned())
+}
+
+/// A user cancellation must stay a cancellation; only an unexplained refusal
+/// of a silent capture is retried with the interactive portal dialog.
+fn retry_interactively(interactive: bool, error: &ashpd::Error) -> bool {
+    !interactive
+        && matches!(
+            error,
+            ashpd::Error::Response(ashpd::desktop::ResponseError::Other)
+        )
+}
+
+/// xdg-desktop-portal-gnome reports Escape in GNOME's interactive screenshot
+/// UI as `Other`, not `Cancelled`, so both mean the user dismissed the dialog
+/// once an interactive request was made.
+fn portal_error(interactive: bool, error: ashpd::Error) -> anyhow::Error {
+    use ashpd::desktop::ResponseError;
+    match error {
+        ashpd::Error::Response(ResponseError::Cancelled) => CaptureCancelled.into(),
+        ashpd::Error::Response(ResponseError::Other) if interactive => {
+            anyhow::Error::new(CaptureCancelled)
+                .context("the screenshot dialog was dismissed or the desktop could not take it")
+        }
+        error => error.into(),
+    }
 }
 
 fn file_uri_to_path(uri: &str) -> Result<PathBuf> {
@@ -509,5 +584,28 @@ mod tests {
         };
         assert_eq!(randr_scale_factor(region, (302, 189)), 2.0);
         assert_eq!(randr_scale_factor(region, (0, 0)), 1.0);
+    }
+
+    #[test]
+    fn only_unexplained_silent_portal_refusals_retry_interactively() {
+        use ashpd::desktop::ResponseError;
+        let other = || ashpd::Error::Response(ResponseError::Other);
+        let cancelled = || ashpd::Error::Response(ResponseError::Cancelled);
+        assert!(retry_interactively(false, &other()));
+        assert!(!retry_interactively(true, &other()));
+        assert!(!retry_interactively(false, &cancelled()));
+    }
+
+    #[test]
+    fn dismissed_portal_dialogs_are_cancellations_not_failures() {
+        use ashpd::desktop::ResponseError;
+        let other = || ashpd::Error::Response(ResponseError::Other);
+        let cancelled = || ashpd::Error::Response(ResponseError::Cancelled);
+        assert!(is_capture_cancelled(&portal_error(false, cancelled())));
+        assert!(is_capture_cancelled(&portal_error(true, cancelled())));
+        assert!(is_capture_cancelled(&portal_error(true, other())));
+        assert!(!is_capture_cancelled(&portal_error(false, other())));
+        assert_eq!(recapture_failure(portal_error(true, other())), None);
+        assert!(recapture_failure(portal_error(false, other())).is_some());
     }
 }
