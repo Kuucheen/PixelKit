@@ -106,14 +106,27 @@ decoder, or screen capture until you launch a tool.
 | Picker, magnifier, scanner, and ruler overlays | One exact full-screen crop per monitor | One exact crop per monitor if XWayland geometry matches the portal image. Otherwise, one fullscreen portal snapshot |
 | Global shortcuts | X11 key grab | GlobalShortcuts portal. The compositor chooses the final binding |
 | Continuous ruler background | Live transparent recapture | Use `Recapture` or press `R` after the underlying content changes. The Screenshot portal is request-based |
-| Clipboard | Native X11 selection | Native Wayland data control plus GUI clipboard fallback |
+| Clipboard | Native X11 selection | Focused Wayland window, with a persistent owner through data control or XWayland when available |
 
-Wayland does not let regular applications silently capture other windows or
-install global key grabs. The permission or target dialog is expected and does
-not mean a package permission is missing. PixelKit uses the screenshot portal
-for capture and XWayland only to position its overlays. If it cannot match the
-portal image to the monitor geometry, it displays the snapshot in one fullscreen
-overlay.
+On Wayland, **Always ask which screen or area to capture** opens the
+desktop's screenshot chooser. Confirm the capture there first. Once the
+PixelKit overlay appears, left-click to copy and open the editor, middle-click
+to copy and close, or right-click to cancel. You can change these defaults
+in Color Picker settings.
+
+With the option off, PixelKit requests a full desktop snapshot. If the desktop
+refuses, PixelKit retries once with the chooser. Cancelling the chooser exits
+the tool. If the monitor layout doesn't match the screenshot, PixelKit shows
+the image in one fullscreen window.
+
+**If GNOME keeps asking**, launch from the focused PixelKit settings window
+with the option off and allow screenshot access when prompted. GNOME can
+remember a denial. If you have the Flatpak CLI, run
+`flatpak permission-show io.github.Kuucheen.PixelKit` to check the screenshot
+entry. If it says `no` and you want to reconsider, clear just that decision
+with `flatpak permission-remove screenshot screenshot io.github.Kuucheen.PixelKit`.
+Launch again from PixelKit to get a new permission prompt. This also works for
+native packages registered with the desktop under the same application ID.
 
 If your desktop does not provide the GlobalShortcuts portal, assign these
 commands in the desktop's keyboard settings:

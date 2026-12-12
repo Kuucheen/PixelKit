@@ -1,3 +1,4 @@
+mod clipboard;
 mod editor;
 mod hub;
 mod loupe;
@@ -21,6 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use clipboard::copy_text;
+pub use clipboard::serve_clipboard;
 pub use editor::run_editor;
 pub use hub::run_hub;
 pub use magnifier::run_magnifier;
@@ -349,62 +352,6 @@ fn spawn_editor(color: Rgb) -> Result<()> {
         .stderr(Stdio::inherit())
         .spawn()?;
     Ok(())
-}
-
-/// Internal detached helper invoked as `pixelkit __serve-clipboard`.
-/// Reads UTF-8 text from stdin and serves the Wayland/X11 selection until
-/// another application replaces the clipboard, allowing short-lived overlays
-/// to exit immediately without wiping the copied text.
-pub fn serve_clipboard() -> Result<()> {
-    use arboard::SetExtLinux as _;
-    use std::io::Read as _;
-
-    let mut text = String::new();
-    std::io::stdin().read_to_string(&mut text)?;
-    if text.is_empty() {
-        return Ok(());
-    }
-    let mut clipboard = arboard::Clipboard::new()?;
-    clipboard.set().wait().text(text)?;
-    Ok(())
-}
-
-fn spawn_clipboard_helper(value: &str) {
-    use std::io::Write as _;
-
-    if value.is_empty() {
-        return;
-    }
-    let Ok(executable) = std::env::current_exe() else {
-        return;
-    };
-    let Ok(mut child) = Command::new(executable)
-        .arg("__serve-clipboard")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return;
-    };
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(value.as_bytes());
-    }
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-}
-
-fn copy_text(ctx: &egui::Context, value: String) {
-    // Immediate copy through the active Wayland/X11 window so compositors
-    // without data-control protocols (such as GNOME Wayland) receive it right
-    // away, followed shortly after the frame by a detached clipboard holder so
-    // the value survives after the window closes.
-    ctx.copy_text(value.clone());
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(30));
-        spawn_clipboard_helper(&value);
-    });
 }
 
 #[derive(Clone, Copy)]

@@ -1,11 +1,12 @@
 use super::{
     OverlayPlan, OverlayView, PacedWheelTracker, TiledCaptureTexture, adjusted_zoom_level,
+    clipboard::spawn_clipboard_helper,
     close_overlay, configure_style,
     loupe::{
         Loupe, LoupeDetails, LoupePlacement, capture_image_rect, draw_loupe as draw_shared_loupe,
         point_position, screen_to_pixel,
     },
-    overlay_options, spawn_clipboard_helper, spawn_editor,
+    overlay_options, spawn_editor,
     zoom_window::{self, ZoomWindowLayout, ZoomWindowState},
 };
 use crate::{
@@ -20,7 +21,11 @@ use crate::{
     measurement::Point,
 };
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke};
-use std::{path::Path, sync::Arc, time::Instant};
+use std::{
+    path::Path,
+    sync::{Arc, mpsc},
+    time::{Duration, Instant},
+};
 
 pub fn run_picker(image_path: Option<&Path>) -> anyhow::Result<()> {
     let settings = Settings::load_or_default();
@@ -48,6 +53,31 @@ pub fn run_picker(image_path: Option<&Path>) -> anyhow::Result<()> {
     ))
 }
 
+struct PendingPick {
+    text: String,
+    editor: Option<Rgb>,
+    helper: Option<(mpsc::Receiver<()>, Instant)>,
+}
+
+impl PendingPick {
+    fn ready(&mut self, now: Instant) -> bool {
+        let (receiver, started) = self.helper.get_or_insert_with(|| {
+            (
+                spawn_clipboard_helper(std::mem::take(&mut self.text), Duration::ZERO),
+                now,
+            )
+        });
+        let elapsed = now.duration_since(*started);
+        match receiver.try_recv() {
+            Ok(()) => true,
+            // No data-control or XWayland. Keep keyboard focus while egui's
+            // asynchronous clipboard worker serves the compositor's request.
+            Err(mpsc::TryRecvError::Disconnected) => elapsed >= Duration::from_millis(150),
+            Err(mpsc::TryRecvError::Empty) => elapsed >= Duration::from_secs(2),
+        }
+    }
+}
+
 struct PickerApp {
     settings: Settings,
     frame: Arc<CaptureFrame>,
@@ -63,7 +93,7 @@ struct PickerApp {
     /// The mouse button pressed inside the picker, so a pick happens on its
     /// release even when the press was long or the pointer drifted.
     pressed_button: Option<egui::PointerButton>,
-    pending_clipboard: Option<String>,
+    pending_clipboard: Option<PendingPick>,
     completed: bool,
 }
 
@@ -286,19 +316,17 @@ impl PickerApp {
         if action != ClickAction::Close {
             let color = self.selected_color();
             let text = format_template(color, self.settings.selected_format());
-            // Let egui flush `copy_text` on this frame, then hand ownership to
-            // the detached clipboard helper and close on the next frame so the
-            // selection is never cancelled or wiped on process exit.
+            // Keep the picker focused until the native copy is dispatched.
+            // A newly opened editor can otherwise steal keyboard focus first.
             ctx.copy_text(text.clone());
-            self.pending_clipboard = Some(text);
+            self.pending_clipboard = Some(PendingPick {
+                text,
+                editor: (action == ClickAction::PickThenEditor).then_some(color),
+                helper: None,
+            });
             let mut history = History::load_or_default();
             if let Err(error) = history.push(color, self.settings.picker.history_limit) {
                 eprintln!("PixelKit: failed to save color history: {error:#}");
-            }
-            if action == ClickAction::PickThenEditor
-                && let Err(error) = spawn_editor(color)
-            {
-                eprintln!("PixelKit: failed to open editor: {error:#}");
             }
             ctx.request_repaint();
             ctx.request_repaint_of(egui::ViewportId::ROOT);
@@ -386,7 +414,9 @@ impl PickerApp {
                 let image_rect = capture_image_rect(view.region, available);
                 self.texture
                     .paint_region(ui.painter(), image_rect, view.region);
-                self.handle_input(ctx, image_rect, view.region);
+                if !self.completed {
+                    self.handle_input(ctx, image_rect, view.region);
+                }
                 if self.is_zoom_window() {
                     let now = Instant::now();
                     let pointer = ctx.input(|input| input.pointer.hover_pos());
@@ -473,10 +503,17 @@ impl PickerApp {
 
 impl eframe::App for PickerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if let Some(text) = self.pending_clipboard.take() {
-            spawn_clipboard_helper(&text);
-            close_overlay(ctx);
-            return;
+        if let Some(pick) = &mut self.pending_clipboard {
+            if pick.ready(Instant::now()) {
+                if let Some(color) = pick.editor.take()
+                    && let Err(error) = spawn_editor(color)
+                {
+                    eprintln!("PixelKit: failed to open editor: {error:#}");
+                }
+                close_overlay(ctx);
+                return;
+            }
+            ctx.request_repaint_after(Duration::from_millis(16));
         }
         self.render_view(ctx, self.overlay.root());
         let children = self.overlay.children().to_vec();
@@ -497,6 +534,36 @@ impl eframe::App for PickerApp {
 mod tests {
     use super::*;
     use crate::ui::zoom_cell_size;
+
+    #[test]
+    fn picker_waits_for_clipboard_ownership_before_releasing_focus() {
+        let now = Instant::now();
+        let (ready, receiver) = mpsc::channel();
+        let mut pick = PendingPick {
+            text: String::new(),
+            editor: Some(Rgb::new(1, 2, 3)),
+            helper: Some((receiver, now)),
+        };
+        assert!(!pick.ready(now));
+        assert!(!pick.ready(now + Duration::from_millis(200)));
+        ready.send(()).unwrap();
+        assert!(pick.ready(now + Duration::from_millis(201)));
+    }
+
+    #[test]
+    fn picker_allows_native_delivery_and_recovers_from_a_stalled_helper() {
+        let now = Instant::now();
+        let (ready, receiver) = mpsc::channel();
+        let mut pick = PendingPick {
+            text: String::new(),
+            editor: None,
+            helper: Some((receiver, now)),
+        };
+        assert!(pick.ready(now + Duration::from_secs(2)));
+        drop(ready);
+        assert!(!pick.ready(now));
+        assert!(pick.ready(now + Duration::from_millis(150)));
+    }
 
     #[test]
     fn zoom_level_respects_standard_and_custom_limits() {
