@@ -12,7 +12,6 @@ categories = ["gui", "multimedia::images"]
 
 [dependencies]
 anyhow = "1.0"
-arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 # Keep ashpd and AccessKit on zbus's async-io backend. zbus 5.18 selects its
 # Tokio backend whenever Cargo unifies both runtime features, but AccessKit's
 # worker is not running inside a Tokio runtime and consequently panics at
@@ -32,6 +31,7 @@ serde_json = "1.0"
 thiserror = "2.0"
 tokio = { version = "1.48", features = ["macros", "rt-multi-thread", "signal", "time"] }
 winit = { version = "=0.30.13", default-features = false, features = ["x11"] }
+wl-clipboard-rs = "0.9.3"
 x11rb = { version = "0.14", features = ["randr", "resource_manager"] }
 
 [dev-dependencies]

@@ -3,7 +3,7 @@ use super::{
     native_options, panel_frame, rgba_hex_input, spawn_action, zoom_window,
 };
 use crate::{
-    APP_NAME, VERSION,
+    APP_ID, APP_NAME, VERSION,
     color::{FORMAT_NAMES, Rgb, format_template},
     config::{
         ActivationAction, ClickAction, ColorNamePosition, EditorView, EditorViewSwitchPosition,
@@ -66,23 +66,26 @@ impl HubApp {
     }
 
     fn launch(&mut self, action: &str) {
+        // A launched tool reads its own settings from disk. A fast click on
+        // Launch can arrive before the normal 400 ms autosave interval.
+        if let Err(error) = self.save_pending() {
+            self.message(format!("Could not save settings: {error:#}"));
+            return;
+        }
         match spawn_action(action) {
             Ok(()) => self.message("Launched"),
             Err(error) => self.message(format!("Could not launch: {error}")),
         }
     }
 
-    fn save_if_needed(&mut self) {
-        if self.dirty && self.last_save.elapsed() >= Duration::from_millis(400) {
+    fn save_pending(&mut self) -> anyhow::Result<()> {
+        if self.dirty {
             self.settings.normalize();
-            match self.settings.save() {
-                Ok(()) => {
-                    self.dirty = false;
-                    self.last_save = Instant::now();
-                }
-                Err(error) => self.message(format!("Could not save settings: {error:#}")),
-            }
+            self.settings.save()?;
+            self.dirty = false;
+            self.last_save = Instant::now();
         }
+        Ok(())
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
@@ -315,12 +318,7 @@ impl HubApp {
                 "Use a crosshair cursor",
             )
             .changed();
-        self.dirty |= ui
-            .checkbox(
-                &mut self.settings.magnifier.interactive_portal,
-                "Let the Wayland portal ask which screen/area to capture",
-            )
-            .changed();
+        self.dirty |= portal_setting(ui, &mut self.settings.magnifier.interactive_portal);
         ui.add_space(18.0);
         if ui.button("Launch Magnifier").clicked() {
             self.launch("magnifier");
@@ -413,13 +411,7 @@ impl HubApp {
                     ui.end_row();
                 });
             ui.add_space(6.0);
-            self.dirty |= ui
-                .checkbox(
-                    &mut self.settings.scanner.interactive_portal,
-                    "Ask which screen or area to capture on Wayland",
-                )
-                .on_hover_text("Lets the Wayland portal show its target selector.")
-                .changed();
+            self.dirty |= portal_setting(ui, &mut self.settings.scanner.interactive_portal);
             ui.add_space(8.0);
             ui.label(
                 "Recognizes QR and Micro QR, Data Matrix, Aztec, PDF417, Code 39/93/128, EAN, UPC, ITF, Codabar, GS1 DataBar, Telepen, and MaxiCode.",
@@ -509,13 +501,7 @@ impl HubApp {
                     "Use a crosshair cursor",
                 )
                 .changed();
-            self.dirty |= ui
-                .checkbox(
-                    &mut self.settings.picker.interactive_portal,
-                    "Ask which screen or area to capture on Wayland",
-                )
-                .on_hover_text("Lets the Wayland portal show its target selector.")
-                .changed();
+            self.dirty |= portal_setting(ui, &mut self.settings.picker.interactive_portal);
         });
     }
 
@@ -812,12 +798,7 @@ impl HubApp {
                 "Continuous capture (X11; Wayland uses manual Recapture)",
             )
             .changed();
-        self.dirty |= ui
-            .checkbox(
-                &mut self.settings.ruler.interactive_portal,
-                "Let the Wayland portal ask which screen/area to capture",
-            )
-            .changed();
+        self.dirty |= portal_setting(ui, &mut self.settings.ruler.interactive_portal);
         ui.add_space(18.0);
         if ui.button("Launch Screen Ruler").clicked() {
             self.launch("screen-ruler");
@@ -899,6 +880,36 @@ impl HubApp {
             ui.label("Screenshots and decoded codes are processed locally in memory. PixelKit has no telemetry; a decoded HTTP(S) link is only handed to the desktop after you choose Open link.");
         });
     }
+}
+
+fn portal_setting(ui: &mut egui::Ui, interactive: &mut bool) -> bool {
+    let changed = ui
+        .checkbox(
+            interactive,
+            "Always ask which screen or area to capture on Wayland",
+        )
+        .changed();
+    if crate::capture::is_wayland_session() {
+        let hint = if *interactive {
+            "Confirm the screenshot in the desktop dialog first, then use the tool in PixelKit."
+        } else {
+            "PixelKit requests the full desktop. If your desktop denies access, it will ask you to select a screenshot instead."
+        };
+        ui.weak(hint);
+        if !*interactive
+            && std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+                desktop
+                    .split(':')
+                    .any(|name| name.eq_ignore_ascii_case("GNOME"))
+            })
+        {
+            ui.collapsing("Why does GNOME still ask?", |ui| {
+                ui.label("Launch from this window first so GNOME can ask for screenshot access. If you previously denied access, you can clear just that decision with the Flatpak command below, then launch again.");
+                ui.monospace(format!("flatpak permission-remove screenshot screenshot {APP_ID}"));
+            });
+        }
+    }
+    changed
 }
 
 fn click_combo(ui: &mut egui::Ui, id: &str, value: &mut ClickAction, dirty: &mut bool) {
@@ -989,15 +1000,16 @@ impl eframe::App for HubApp {
         if self.dirty {
             ctx.request_repaint_after(Duration::from_millis(400));
         }
-        self.save_if_needed();
+        if self.last_save.elapsed() >= Duration::from_millis(400)
+            && let Err(error) = self.save_pending()
+        {
+            self.message(format!("Could not save settings: {error:#}"));
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        if self.dirty {
-            self.settings.normalize();
-            if let Err(error) = self.settings.save() {
-                eprintln!("PixelKit: could not save settings on exit: {error:#}");
-            }
+        if let Err(error) = self.save_pending() {
+            eprintln!("PixelKit: could not save settings on exit: {error:#}");
         }
     }
 }
