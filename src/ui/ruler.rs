@@ -1,6 +1,6 @@
 use super::{
-    OverlayPlan, OverlayView, TiledCaptureTexture, close_overlay, configure_style, copy_text,
-    overlay_options, parse_rgba, wheel_steps,
+    OverlayPlan, OverlayView, TiledCaptureTexture, button_release_modifiers, close_overlay,
+    configure_style, copy_text, key_press_modifiers, overlay_options, parse_rgba, wheel_steps,
 };
 use crate::{
     APP_NAME,
@@ -136,7 +136,7 @@ impl RulerApp {
     }
 
     fn toolbar(&mut self, ctx: &egui::Context) -> Rect {
-        let result = egui::Area::new("ruler-toolbar".into())
+        let result = egui::Area::new(egui::Id::unique("ruler-toolbar"))
             .anchor(egui::Align2::CENTER_TOP, [0.0, 12.0])
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -356,34 +356,31 @@ impl RulerApp {
             }
             self.last_pointer = Some((ctx.viewport_id(), position));
         }
-        let (ctrl, shift, keys, escape, refresh, pressed, released, secondary) =
-            ctx.input(|input| {
-                (
-                    input.modifiers.ctrl,
-                    input.modifiers.shift,
-                    [
-                        input.key_pressed(egui::Key::Num1),
-                        input.key_pressed(egui::Key::Num2),
-                        input.key_pressed(egui::Key::Num3),
-                        input.key_pressed(egui::Key::Num4),
-                    ],
-                    input.key_pressed(egui::Key::Escape),
-                    input.key_pressed(egui::Key::R),
-                    input.pointer.button_pressed(egui::PointerButton::Primary),
-                    input.pointer.button_released(egui::PointerButton::Primary),
-                    input.pointer.button_clicked(egui::PointerButton::Secondary),
-                )
-            });
-        if ctrl {
-            if keys[0] {
-                self.set_mode(RulerMode::Bounds);
-            } else if keys[1] {
-                self.set_mode(RulerMode::Spacing);
-            } else if keys[2] {
-                self.set_mode(RulerMode::Horizontal);
-            } else if keys[3] {
-                self.set_mode(RulerMode::Vertical);
-            }
+        let (mode, shift, escape, refresh, pressed, released, secondary) = ctx.input(|input| {
+            let mode = [
+                (egui::Key::Num1, RulerMode::Bounds),
+                (egui::Key::Num2, RulerMode::Spacing),
+                (egui::Key::Num3, RulerMode::Horizontal),
+                (egui::Key::Num4, RulerMode::Vertical),
+            ]
+            .into_iter()
+            .find(|(key, _)| {
+                key_press_modifiers(&input.events, *key).is_some_and(|modifiers| modifiers.ctrl)
+            })
+            .map(|(_, mode)| mode);
+            (
+                mode,
+                button_release_modifiers(&input.events, egui::PointerButton::Primary)
+                    .is_some_and(|modifiers| modifiers.shift),
+                input.key_pressed(egui::Key::Escape),
+                input.key_pressed(egui::Key::R),
+                input.pointer.button_pressed(egui::PointerButton::Primary),
+                input.pointer.button_released(egui::PointerButton::Primary),
+                input.pointer.button_clicked(egui::PointerButton::Secondary),
+            )
+        });
+        if let Some(mode) = mode {
+            self.set_mode(mode);
         }
         if refresh {
             self.begin_refresh(ctx);
@@ -558,7 +555,7 @@ impl RulerApp {
     fn draw_measurements(&self, ctx: &egui::Context, image_rect: Rect, region: CaptureRegion) {
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Middle,
-            "ruler-measurements".into(),
+            egui::Id::unique("ruler-measurements"),
         ));
         for record in self.retained.iter().copied() {
             if record_intersects_region(record, region) {
@@ -573,7 +570,8 @@ impl RulerApp {
         }
     }
 
-    fn render_view(&mut self, ctx: &egui::Context, view: OverlayView, refreshing: bool) {
+    fn render_view(&mut self, ui: &mut egui::Ui, view: OverlayView, refreshing: bool) {
+        let ctx = &ui.ctx().clone();
         self.overlay.apply_view_geometry(ctx, view);
         if ctx.input(|input| input.viewport().close_requested()) {
             close_overlay(ctx);
@@ -583,7 +581,7 @@ impl RulerApp {
             ctx.set_cursor_icon(egui::CursorIcon::Progress);
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(Color32::TRANSPARENT))
-                .show(ctx, |_| {});
+                .show(ui, |_| {});
             return;
         }
 
@@ -592,7 +590,7 @@ impl RulerApp {
             self.settings.ruler.continuous_capture && self.frame.backend == CaptureBackend::X11;
         let image_rect = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::TRANSPARENT))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let rect = Self::image_rect(view.region, ui.max_rect());
                 if !live_transparent {
                     self.texture.paint_region(ui.painter(), rect, view.region);
@@ -604,7 +602,7 @@ impl RulerApp {
         self.handle_input(ctx, image_rect, toolbar_rect, view.region);
         self.draw_measurements(ctx, image_rect, view.region);
         if self.frame.backend == CaptureBackend::Portal {
-            egui::Area::new("wayland-continuous-note".into())
+            egui::Area::new(egui::Id::unique("wayland-continuous-note"))
                 .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -12.0])
                 .show(ctx, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
@@ -615,7 +613,7 @@ impl RulerApp {
                 });
         }
         if let Some(warning) = &self.capture_warning {
-            egui::Area::new("capture-warning".into())
+            egui::Area::new(egui::Id::unique("capture-warning"))
                 .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -48.0])
                 .show(ctx, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
@@ -631,21 +629,22 @@ impl eframe::App for RulerApp {
         [0.0, 0.0, 0.0, 0.0]
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         let refreshing = self.poll_refresh(ctx);
         if !refreshing {
             self.continuous_capture_tick(ctx);
         }
 
-        self.render_view(ctx, self.overlay.root(), refreshing);
+        self.render_view(ui, self.overlay.root(), refreshing);
         let children = self.overlay.children().to_vec();
         for view in children {
             let builder =
                 self.overlay
                     .child_viewport(&format!("Screen Ruler — {APP_NAME}"), true, view);
-            ctx.show_viewport_immediate(view.viewport_id, builder, |ctx, class| {
-                if class != egui::ViewportClass::Embedded {
-                    self.render_view(ctx, view, refreshing);
+            ctx.show_viewport_immediate(view.viewport_id, builder, |ui, class| {
+                if class != egui::ViewportClass::EmbeddedWindow {
+                    self.render_view(ui, view, refreshing);
                 }
             });
         }

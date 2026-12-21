@@ -552,11 +552,11 @@ mod tests {
         };
         let left = frame.egui_image_region(0, 0, 2, 2);
         let right = frame.egui_image_region(2, 0, 2, 2);
-        assert_eq!(left.size, [2, 2]);
-        assert_eq!(right.size, [2, 2]);
-        assert_eq!(left.pixels[3], eframe::egui::Color32::from_gray(5));
-        assert_eq!(right.pixels[0], eframe::egui::Color32::from_gray(2));
-        assert_eq!(right.pixels[3], eframe::egui::Color32::from_gray(7));
+        assert_eq!(left.resolution(), [2, 2]);
+        assert_eq!(right.resolution(), [2, 2]);
+        assert_eq!(left.pixels()[3], eframe::egui::Color32::from_gray(5));
+        assert_eq!(right.pixels()[0], eframe::egui::Color32::from_gray(2));
+        assert_eq!(right.pixels()[3], eframe::egui::Color32::from_gray(7));
         assert_eq!(frame.pixel_checked(3, 1), Some(Rgb::new(7, 7, 7)));
     }
 

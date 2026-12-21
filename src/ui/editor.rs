@@ -237,10 +237,10 @@ impl EditorApp {
     fn history_panel(&mut self, ui: &mut egui::Ui) {
         let action_frame =
             egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(8, 8));
-        let remove_selected = egui::TopBottomPanel::bottom("editor_history_actions")
+        let remove_selected = egui::Panel::bottom("editor_history_actions")
             .resizable(false)
             .frame(action_frame)
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 ui.vertical_centered(|ui| ui.button("Remove selected"))
                     .inner
             })
@@ -626,28 +626,34 @@ impl EditorApp {
 }
 
 impl eframe::App for EditorApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if self.close_if_replaced(ctx) {
-            return;
+    /// Also runs while the window is hidden or minimized, unlike `ui`, so a
+    /// newer editor can always replace this one.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.instance.is_some() && !self.close_if_replaced(ctx) {
+            ctx.request_repaint_after(Duration::from_millis(200));
         }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
         match self.view {
             EditorView::Compact => {
-                egui::CentralPanel::default().show(ctx, |ui| self.compact_editor(ui));
+                egui::CentralPanel::default().show(ui, |ui| self.compact_editor(ui));
             }
             EditorView::Full => {
-                egui::SidePanel::left("history")
-                    .default_width(245.0)
-                    .min_width(190.0)
-                    .show(ctx, |ui| self.history_panel(ui));
-                egui::SidePanel::right("formats")
-                    .default_width(285.0)
-                    .min_width(230.0)
-                    .show(ctx, |ui| self.formats(ui));
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::Panel::left("history")
+                    .default_size(245.0)
+                    .min_size(190.0)
+                    .show(ui, |ui| self.history_panel(ui));
+                egui::Panel::right("formats")
+                    .default_size(285.0)
+                    .min_size(230.0)
+                    .show(ui, |ui| self.formats(ui));
+                egui::CentralPanel::default().show(ui, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| self.color_editor(ui))
                 });
             }
@@ -655,16 +661,13 @@ impl eframe::App for EditorApp {
         if let Some((message, instant)) = &self.message
             && instant.elapsed() < Duration::from_secs(5)
         {
-            egui::Area::new("editor_message".into())
+            egui::Area::new(egui::Id::unique("editor_message"))
                 .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -18.0])
                 .show(ctx, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.label(message);
                     });
                 });
-            ctx.request_repaint_after(Duration::from_millis(200));
-        }
-        if self.instance.is_some() {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
     }

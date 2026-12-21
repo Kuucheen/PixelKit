@@ -137,7 +137,7 @@ pub(super) fn draw_loupe(ctx: &egui::Context, loupe: Loupe<'_>) {
     }
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        loupe.layer_id.into(),
+        egui::Id::unique(loupe.layer_id),
     ));
     let cell = zoom_cell_size(loupe.zoom_level);
     let grid_size = loupe.cells as f32 * cell;

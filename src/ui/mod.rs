@@ -13,6 +13,7 @@ use crate::{
     capture::{CaptureFrame, CaptureRegion, DesktopLayout},
     color::Rgb,
     config::STANDARD_PICKER_MAX_ZOOM_LEVEL,
+    measurement::Point,
 };
 use anyhow::{Result, anyhow};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, Vec2, ViewportBuilder};
@@ -63,8 +64,9 @@ struct ErrorApp {
 }
 
 impl eframe::App for ErrorApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.heading("PixelKit could not complete the request");
             ui.add_space(8.0);
             panel_frame().show(ui, |ui| {
@@ -321,15 +323,15 @@ fn map_eframe(result: eframe::Result) -> Result<()> {
 }
 
 fn configure_style(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = Vec2::new(10.0, 9.0);
-    style.spacing.button_padding = Vec2::new(12.0, 7.0);
-    style.visuals.widgets.inactive.corner_radius = CornerRadius::same(7);
-    style.visuals.widgets.hovered.corner_radius = CornerRadius::same(7);
-    style.visuals.widgets.active.corner_radius = CornerRadius::same(7);
-    style.visuals.selection.bg_fill = Color32::from_rgb(0, 110, 210);
-    style.visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    ctx.set_style(style);
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = Vec2::new(10.0, 9.0);
+        style.spacing.button_padding = Vec2::new(12.0, 7.0);
+        style.visuals.widgets.inactive.corner_radius = CornerRadius::same(7);
+        style.visuals.widgets.hovered.corner_radius = CornerRadius::same(7);
+        style.visuals.widgets.active.corner_radius = CornerRadius::same(7);
+        style.visuals.selection.bg_fill = Color32::from_rgb(0, 110, 210);
+        style.visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    });
 }
 
 fn spawn_action(action: &str) -> Result<()> {
@@ -352,12 +354,6 @@ fn spawn_editor(color: Rgb) -> Result<()> {
         .stderr(Stdio::inherit())
         .spawn()?;
     Ok(())
-}
-
-#[derive(Clone, Copy)]
-enum SettingControlText {
-    Centered,
-    ComboBox,
 }
 
 fn setting_control_height(ui: &egui::Ui, text_height: f32) -> f32 {
@@ -400,32 +396,16 @@ fn centered_setting_control<R>(
 /// Paints a label in a row that may also contain taller controls. Egui cannot
 /// retroactively re-center an earlier label after a later button grows the
 /// row, so reserve the control height before painting the text.
-fn centered_setting_label(
-    ui: &mut egui::Ui,
-    text: &str,
-    control_text: SettingControlText,
-) -> egui::Response {
+fn centered_setting_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let color = ui.visuals().text_color();
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
-    let spacing = ui.spacing();
-    let button_padding_y = spacing.button_padding.y;
     let control_height = setting_control_height(ui, galley.size().y);
     let size = egui::vec2(galley.size().x.ceil(), control_height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), text));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), text));
     if ui.is_rect_visible(rect) {
-        let optical_offset = match control_text {
-            SettingControlText::Centered => 0.0,
-            // ComboBox lays out its text in an inset child UI, which places
-            // its baseline lower than controls that center their text.
-            SettingControlText::ComboBox => (button_padding_y * 0.75).round(),
-        };
-        let position = egui::pos2(
-            rect.left(),
-            rect.center().y - galley.size().y * 0.5 + optical_offset,
-        );
+        let position = egui::pos2(rect.left(), rect.center().y - galley.size().y * 0.5);
         ui.painter().galley(position, galley, color);
     }
     response
@@ -439,7 +419,7 @@ fn centered_setting_spinner(ui: &mut egui::Ui) -> egui::Response {
         egui::vec2(spinner_size, control_height),
         egui::Sense::hover(),
     );
-    response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ProgressIndicator));
+    response.widget_info(|| egui::WidgetInfo::new(egui::Role::ProgressIndicator));
     egui::Spinner::new().size(spinner_size).paint_at(
         ui,
         egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(spinner_size)),
@@ -687,6 +667,61 @@ fn wheel_event_steps(unit: egui::MouseWheelUnit, delta: f32, smooth_remainder: &
     steps
 }
 
+/// The modifiers held when `key` was pressed this frame. Unlike
+/// `InputState::modifiers`, which only has the state after the frame's last
+/// event, this still sees a modifier tapped and released within one frame.
+fn key_press_modifiers(events: &[egui::Event], key: egui::Key) -> Option<egui::Modifiers> {
+    events.iter().rev().find_map(|event| match event {
+        egui::Event::Key {
+            key: pressed_key,
+            pressed: true,
+            modifiers,
+            ..
+        } if *pressed_key == key => Some(*modifiers),
+        _ => None,
+    })
+}
+
+/// The modifiers held when `button` was released this frame. See
+/// [`key_press_modifiers`].
+fn button_release_modifiers(
+    events: &[egui::Event],
+    button: egui::PointerButton,
+) -> Option<egui::Modifiers> {
+    events.iter().rev().find_map(|event| match event {
+        egui::Event::PointerButton {
+            button: released_button,
+            pressed: false,
+            modifiers,
+            ..
+        } if *released_button == button => Some(*modifiers),
+        _ => None,
+    })
+}
+
+/// Where the arrow keys pressed this frame move `point`: one pixel each, or
+/// ten with Shift, kept inside the capture. `None` without an arrow key.
+fn arrow_key_target(ctx: &egui::Context, mut point: Point, frame: &CaptureFrame) -> Option<Point> {
+    let [left, right, up, down] = ctx.input(|input| {
+        [
+            egui::Key::ArrowLeft,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowUp,
+            egui::Key::ArrowDown,
+        ]
+        .map(|key| {
+            key_press_modifiers(&input.events, key)
+                .map(|modifiers| if modifiers.shift { 10 } else { 1 })
+        })
+    });
+    left.or(right).or(up).or(down)?;
+    point.x = point.x.saturating_sub(left.unwrap_or(0));
+    point.x = (point.x + right.unwrap_or(0)).min(frame.width - 1);
+    point.y = point.y.saturating_sub(up.unwrap_or(0));
+    point.y = (point.y + down.unwrap_or(0)).min(frame.height - 1);
+    Some(point)
+}
+
 fn color32(color: Rgb) -> Color32 {
     Color32::from_rgb(color.r, color.g, color.b)
 }
@@ -742,7 +777,7 @@ fn rgba_color_picker_button(ui: &mut egui::Ui, rgba: &mut [u8; 4]) -> egui::Resp
         ui.allocate_exact_size(ui.spacing().interact_size, egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
-            egui::WidgetType::ColorButton,
+            egui::Role::ColorWell,
             ui.is_enabled(),
             "Choose a color and opacity",
         )
@@ -827,6 +862,44 @@ fn panel_frame() -> egui::Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn event_modifiers_survive_a_release_in_the_same_frame() {
+        let key = |key, pressed, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let click = |pressed, modifiers| egui::Event::PointerButton {
+            pos: Pos2::ZERO,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        let events = [
+            key(egui::Key::Num2, true, egui::Modifiers::CTRL),
+            key(egui::Key::Num2, false, egui::Modifiers::CTRL),
+            click(true, egui::Modifiers::SHIFT),
+            click(false, egui::Modifiers::SHIFT),
+            egui::Event::ModifiersChanged(egui::Modifiers::NONE),
+            key(egui::Key::Num3, false, egui::Modifiers::CTRL),
+        ];
+        assert_eq!(
+            key_press_modifiers(&events, egui::Key::Num2),
+            Some(egui::Modifiers::CTRL)
+        );
+        assert_eq!(key_press_modifiers(&events, egui::Key::Num3), None);
+        assert_eq!(
+            button_release_modifiers(&events, egui::PointerButton::Primary),
+            Some(egui::Modifiers::SHIFT)
+        );
+        assert_eq!(
+            button_release_modifiers(&events, egui::PointerButton::Secondary),
+            None
+        );
+    }
 
     #[test]
     fn monitor_staging_rect_fits_inside_its_monitor_work_area() {

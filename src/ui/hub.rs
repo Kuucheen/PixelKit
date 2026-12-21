@@ -1,6 +1,6 @@
 use super::{
-    SettingControlText, centered_setting_label, centered_setting_row, configure_style, copy_text,
-    native_options, panel_frame, rgba_hex_input, spawn_action, zoom_window,
+    centered_setting_label, centered_setting_row, configure_style, copy_text, native_options,
+    panel_frame, rgba_hex_input, spawn_action, zoom_window,
 };
 use crate::{
     APP_ID, APP_NAME, VERSION,
@@ -86,6 +86,17 @@ impl HubApp {
             self.last_save = Instant::now();
         }
         Ok(())
+    }
+
+    fn autosave(&mut self, ctx: &egui::Context) {
+        if self.dirty {
+            ctx.request_repaint_after(Duration::from_millis(400));
+        }
+        if self.last_save.elapsed() >= Duration::from_millis(400)
+            && let Err(error) = self.save_pending()
+        {
+            self.message(format!("Could not save settings: {error:#}"));
+        }
     }
 
     fn navigation(&mut self, ui: &mut egui::Ui) {
@@ -573,7 +584,6 @@ impl HubApp {
                 dependent_setting_row(
                     ui,
                     "Color name position",
-                    SettingControlText::ComboBox,
                     |ui| {
                         egui::ComboBox::from_id_salt("color_name_position")
                             .selected_text(self.settings.picker.color_name_position.label())
@@ -638,7 +648,7 @@ impl HubApp {
                 });
                 let custom_zoom_range = !self.settings.picker.use_standard_zoom_range;
                 let maximum = ui.add_enabled_ui(custom_zoom_range, |ui| {
-                    dependent_setting_row(ui, "Maximum level", SettingControlText::Centered, |ui| {
+                    dependent_setting_row(ui, "Maximum level", |ui| {
                         let response = ui.add(
                             egui::DragValue::new(&mut self.settings.picker.maximum_zoom_level)
                                 .range(1..=MAX_PICKER_MAX_ZOOM_LEVEL)
@@ -945,13 +955,12 @@ fn user_systemctl(arguments: &[&str]) -> Result<(), String> {
 fn dependent_setting_row(
     ui: &mut egui::Ui,
     label: &str,
-    control_text: SettingControlText,
     add_control: impl FnOnce(&mut egui::Ui) -> egui::Response,
 ) -> egui::InnerResponse<egui::Response> {
     let indent = ui.spacing().indent;
     let row = ui.horizontal(|ui| {
         ui.add_space(indent);
-        centered_setting_label(ui, label, control_text);
+        centered_setting_label(ui, label);
         add_control(ui)
     });
 
@@ -971,20 +980,27 @@ fn dependent_setting_row(
 }
 
 impl eframe::App for HubApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::SidePanel::left("navigation")
+    /// Also runs while the window is hidden or minimized, unlike `ui`, so a
+    /// change made just before minimizing is still saved.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.autosave(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        egui::Panel::left("navigation")
             .resizable(false)
-            .exact_width(190.0)
-            .show(ctx, |ui| self.navigation(ui));
+            .exact_size(190.0)
+            .show(ui, |ui| self.navigation(ui));
         if let Some((message, at)) = &self.status
             && at.elapsed() < Duration::from_secs(5)
         {
-            egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+            egui::Panel::bottom("status").show(ui, |ui| {
                 ui.label(message);
             });
             ctx.request_repaint_after(Duration::from_millis(200));
         }
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| match self.page {
@@ -997,14 +1013,7 @@ impl eframe::App for HubApp {
                     Page::About => self.about(ui),
                 });
         });
-        if self.dirty {
-            ctx.request_repaint_after(Duration::from_millis(400));
-        }
-        if self.last_save.elapsed() >= Duration::from_millis(400)
-            && let Err(error) = self.save_pending()
-        {
-            self.message(format!("Could not save settings: {error:#}"));
-        }
+        self.autosave(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

@@ -13,6 +13,7 @@ def main() -> int:
     output_path = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else root / "packaging/flatpak/cargo-sources.json"
     packages = tomllib.loads(lock_path.read_text(encoding="utf-8"))["package"]
     sources = []
+    crates = 0
     for package in sorted(packages, key=lambda item: (item["name"], item["version"])):
         source = package.get("source", "")
         if not source.startswith("registry+"):
@@ -28,7 +29,19 @@ def main() -> int:
                 "dest": f"cargo/vendor/{name}-{version}",
             }
         )
-    config = """[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"vendor\"\n\n[net]\noffline = true\n"""
+        # Cargo rejects a vendored crate without a checksum file. The archive
+        # hash above already covers the individual files.
+        sources.append(
+            {
+                "type": "inline",
+                "contents": json.dumps({"package": package["checksum"], "files": {}}),
+                "dest": f"cargo/vendor/{name}-{version}",
+                "dest-filename": ".cargo-checksum.json",
+            }
+        )
+        crates += 1
+    # Cargo resolves this path against the parent of CARGO_HOME.
+    config = """[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.vendored-sources]\ndirectory = \"cargo/vendor\"\n\n[net]\noffline = true\n"""
     sources.append(
         {
             "type": "inline",
@@ -38,7 +51,7 @@ def main() -> int:
         }
     )
     output_path.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {len(sources) - 1} crates to {output_path}")
+    print(f"Wrote {crates} crates to {output_path}")
     return 0
 
 

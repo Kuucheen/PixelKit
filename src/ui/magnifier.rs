@@ -1,6 +1,6 @@
 use super::{
     OverlayPlan, OverlayView, PacedWheelTracker, TiledCaptureTexture, adjusted_zoom_level,
-    close_overlay, configure_style,
+    arrow_key_target, close_overlay, configure_style,
     loupe::{
         Loupe, LoupePlacement, capture_image_rect, draw_loupe as draw_shared_loupe, point_position,
         screen_to_pixel,
@@ -127,31 +127,12 @@ impl MagnifierApp {
         }
         self.was_zoom_animating = is_animating;
 
-        let (left, right, up, down, shift, close) = ctx.input(|input| {
-            (
-                input.key_pressed(egui::Key::ArrowLeft),
-                input.key_pressed(egui::Key::ArrowRight),
-                input.key_pressed(egui::Key::ArrowUp),
-                input.key_pressed(egui::Key::ArrowDown),
-                input.modifiers.shift,
-                input.key_pressed(egui::Key::Escape) || input.key_pressed(egui::Key::Backspace),
-            )
+        let close = ctx.input(|input| {
+            input.key_pressed(egui::Key::Escape) || input.key_pressed(egui::Key::Backspace)
         });
-        let step = if shift { 10 } else { 1 };
-        if left || right || up || down {
+        if let Some(point) = arrow_key_target(ctx, self.point, &self.frame) {
             self.keyboard_focus = true;
-        }
-        if left {
-            self.point.x = self.point.x.saturating_sub(step);
-        }
-        if right {
-            self.point.x = (self.point.x + step).min(self.frame.width - 1);
-        }
-        if up {
-            self.point.y = self.point.y.saturating_sub(step);
-        }
-        if down {
-            self.point.y = (self.point.y + step).min(self.frame.height - 1);
+            self.point = point;
         }
 
         let zoom_steps = self.wheel.steps(ctx, now);
@@ -246,7 +227,8 @@ impl MagnifierApp {
         );
     }
 
-    fn render_view(&mut self, ctx: &egui::Context, view: OverlayView) {
+    fn render_view(&mut self, ui: &mut egui::Ui, view: OverlayView) {
+        let ctx = &ui.ctx().clone();
         self.overlay.apply_view_geometry(ctx, view);
         if ctx.input(|input| input.viewport().close_requested()) {
             close_overlay(ctx);
@@ -257,7 +239,7 @@ impl MagnifierApp {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::BLACK))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let available = ui.max_rect();
                 let image_rect = capture_image_rect(view.region, available);
                 self.texture
@@ -340,16 +322,17 @@ impl MagnifierApp {
 }
 
 impl eframe::App for MagnifierApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.render_view(ctx, self.overlay.root());
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
+        self.render_view(ui, self.overlay.root());
         let children = self.overlay.children().to_vec();
         for view in children {
             let builder =
                 self.overlay
                     .child_viewport(&format!("Magnifier — {APP_NAME}"), false, view);
-            ctx.show_viewport_immediate(view.viewport_id, builder, |ctx, class| {
-                if class != egui::ViewportClass::Embedded {
-                    self.render_view(ctx, view);
+            ctx.show_viewport_immediate(view.viewport_id, builder, |ui, class| {
+                if class != egui::ViewportClass::EmbeddedWindow {
+                    self.render_view(ui, view);
                 }
             });
         }
