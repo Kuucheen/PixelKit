@@ -233,7 +233,7 @@ fn capture_portal(interactive: bool, fallback_dpi: f32) -> Result<CaptureFrame> 
     Ok(frame)
 }
 
-async fn request_portal_screenshot(interactive: bool) -> Result<String, ashpd::Error> {
+pub(crate) async fn request_portal_screenshot(interactive: bool) -> Result<String, ashpd::Error> {
     // Do not use ashpd's process-global cached connection here. Recapture
     // runs on a fresh worker/runtime and a connection owned by an earlier
     // short-lived runtime can no longer make progress.
@@ -281,7 +281,7 @@ fn portal_error(interactive: bool, error: ashpd::Error) -> anyhow::Error {
     }
 }
 
-fn file_uri_to_path(uri: &str) -> Result<PathBuf> {
+pub(crate) fn file_uri_to_path(uri: &str) -> Result<PathBuf> {
     let encoded = uri
         .strip_prefix("file://")
         .ok_or_else(|| anyhow!("portal returned unsupported screenshot URI: {uri}"))?;

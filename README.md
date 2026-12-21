@@ -119,14 +119,15 @@ refuses, PixelKit retries once with the chooser. Cancelling the chooser exits
 the tool. If the monitor layout doesn't match the screenshot, PixelKit shows
 the image in one fullscreen window.
 
-**If GNOME keeps asking**, launch from the focused PixelKit settings window
-with the option off and allow screenshot access when prompted. GNOME can
-remember a denial. If you have the Flatpak CLI, run
-`flatpak permission-show io.github.Kuucheen.PixelKit` to check the screenshot
-entry. If it says `no` and you want to reconsider, clear just that decision
-with `flatpak permission-remove screenshot screenshot io.github.Kuucheen.PixelKit`.
-Launch again from PixelKit to get a new permission prompt. This also works for
-native packages registered with the desktop under the same application ID.
+**If the chooser keeps opening with the option off**, your desktop has not
+allowed PixelKit to take screenshots, or it remembers an earlier denial. Click
+**Allow screenshot access…** below the option in any tool's settings and
+confirm your desktop's dialog. This also applies to tools started by shortcut,
+for which GNOME never shows the dialog by itself.
+
+Inside a sandbox such as Flatpak, PixelKit cannot clear an earlier denial. Run
+`flatpak permission-remove screenshot screenshot io.github.Kuucheen.PixelKit`
+in a terminal, then click the button again.
 
 If your desktop does not provide the GlobalShortcuts portal, assign these
 commands in the desktop's keyboard settings:

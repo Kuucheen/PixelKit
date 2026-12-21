@@ -29,6 +29,8 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
 
 - `src/capture.rs`: PNG loading, direct X11 root capture, Wayland Screenshot
   portal capture, RGBA normalization, and DPI.
+- `src/screenshot_access.rs`: the portal's stored screenshot permission; lookup
+  and user-requested access.
 - `src/code_detection.rs`: full-resolution luminance conversion, multi-format
   QR/barcode detection, de-duplication, and source-image result geometry.
 - `src/color.rs`: color conversions, names, PowerToys-compatible format tokens.
@@ -98,6 +100,16 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
   portal is unreachable, not when it answered. Rootless XWayland rejects
   root-window `GetImage` with `BadMatch`, so the portal error stays the primary
   message when the XWayland fallback also fails.
+- The settings button **Allow screenshot access…** deletes PixelKit's own stored
+  denial and then makes a silent request so the desktop shows its dialog. Do
+  this only on an explicit click, never automatically, and never write a grant
+  to the permission store. GNOME shows the dialog only for the focused app, so
+  the request must come from the settings window. Both calls block and run on a
+  worker thread.
+- xdg-desktop-portal-gnome 50.0 crashes when the requesting process is killed
+  while the interactive chooser is open. The next silent request then skips the
+  permission check and shows a "Share this screenshot" dialog. Dismiss the
+  chooser in automated tests instead of killing the tool.
 - Wayland ruler content is a snapshot. Manual Recapture / `R` is intentional;
   continuous capture is limited to X11.
 - Scanner detection runs off the egui thread. Scanner Recapture follows the
