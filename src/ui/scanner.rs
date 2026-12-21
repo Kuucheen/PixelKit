@@ -1,5 +1,5 @@
 use super::{
-    OverlayPlan, OverlayView, SettingControlText, TiledCaptureTexture, centered_setting_control,
+    OverlayPlan, OverlayView, TiledCaptureTexture, centered_setting_control,
     centered_setting_label, centered_setting_row, centered_setting_spinner, close_overlay,
     configure_style, copy_text, overlay_options, parse_rgba,
 };
@@ -302,7 +302,7 @@ impl ScannerApp {
     }
 
     fn toolbar(&mut self, ctx: &egui::Context) -> Rect {
-        egui::Area::new("scanner-toolbar".into())
+        egui::Area::new(egui::Id::unique("scanner-toolbar"))
             .anchor(egui::Align2::CENTER_TOP, [0.0, 12.0])
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -323,7 +323,6 @@ impl ScannerApp {
                                     } else {
                                         "No codes found"
                                     },
-                                    SettingControlText::Centered,
                                 );
                             } else {
                                 let count = self.codes.len();
@@ -498,7 +497,7 @@ impl ScannerApp {
         let code = self.codes[index].clone();
         let mut open = true;
         egui::Window::new(format!("Detected {} #{}", code.format, index + 1))
-            .id("scanner-code-details".into())
+            .id(egui::Id::unique("scanner-code-details"))
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .collapsible(false)
             .resizable(true)
@@ -566,7 +565,7 @@ impl ScannerApp {
             None
         };
         if let Some((message, color)) = message {
-            egui::Area::new("scanner-message".into())
+            egui::Area::new(egui::Id::unique("scanner-message"))
                 .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -48.0])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
@@ -576,7 +575,7 @@ impl ScannerApp {
                 });
         }
 
-        egui::Area::new("scanner-help".into())
+        egui::Area::new(egui::Id::unique("scanner-help"))
             .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -12.0])
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
@@ -590,7 +589,7 @@ impl ScannerApp {
         if let Some((status, at)) = &self.status
             && at.elapsed() < Duration::from_secs(5)
         {
-            egui::Area::new("scanner-status".into())
+            egui::Area::new(egui::Id::unique("scanner-status"))
                 .anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -12.0])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
@@ -605,7 +604,8 @@ impl ScannerApp {
         }
     }
 
-    fn render_view(&mut self, ctx: &egui::Context, view: OverlayView, refreshing: bool) {
+    fn render_view(&mut self, ui: &mut egui::Ui, view: OverlayView, refreshing: bool) {
+        let ctx = &ui.ctx().clone();
         self.overlay.apply_view_geometry(ctx, view);
         if ctx.input(|input| input.viewport().close_requested()) {
             close_overlay(ctx);
@@ -615,13 +615,13 @@ impl ScannerApp {
             ctx.set_cursor_icon(egui::CursorIcon::Progress);
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(Color32::TRANSPARENT))
-                .show(ctx, |_| {});
+                .show(ui, |_| {});
             return;
         }
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::BLACK))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let available = ui.max_rect();
                 let image = Self::image_rect(view.region, available);
                 self.texture.paint_region(ui.painter(), image, view.region);
@@ -643,14 +643,15 @@ impl eframe::App for ScannerApp {
         [0.0, 0.0, 0.0, 0.0]
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         self.poll_link(ctx);
         let refreshing = self.poll_refresh(ctx);
         if !refreshing {
             self.poll_scan(ctx);
         }
 
-        self.render_view(ctx, self.overlay.root(), refreshing);
+        self.render_view(ui, self.overlay.root(), refreshing);
         let children = self.overlay.children().to_vec();
         for view in children {
             let builder = self.overlay.child_viewport(
@@ -658,9 +659,9 @@ impl eframe::App for ScannerApp {
                 true,
                 view,
             );
-            ctx.show_viewport_immediate(view.viewport_id, builder, |ctx, class| {
-                if class != egui::ViewportClass::Embedded {
-                    self.render_view(ctx, view, refreshing);
+            ctx.show_viewport_immediate(view.viewport_id, builder, |ui, class| {
+                if class != egui::ViewportClass::EmbeddedWindow {
+                    self.render_view(ui, view, refreshing);
                 }
             });
         }

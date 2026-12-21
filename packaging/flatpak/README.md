@@ -9,7 +9,8 @@ python3 packaging/flatpak/generate-cargo-sources.py
 Build and run locally:
 
 ```bash
-flatpak install flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+flatpak install flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
+  org.freedesktop.Sdk.Extension.rust-stable//26.08
 flatpak-builder --force-clean --user --install build-dir \
   packaging/flatpak/io.github.Kuucheen.PixelKit.local.yml
 flatpak run io.github.Kuucheen.PixelKit

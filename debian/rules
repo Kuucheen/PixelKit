@@ -3,10 +3,10 @@
 export CARGO_HOME=$(CURDIR)/debian/cargo-home
 export CARGO_NET_OFFLINE=true
 
-# Ubuntu 24.04 ships current Rust releases as versioned commands, while
-# Debian backports and newer Ubuntu releases provide the unversioned names.
-CARGO_BIN := $(shell command -v cargo-1.91 2>/dev/null || command -v cargo)
-RUSTC_BIN := $(shell command -v rustc-1.91 2>/dev/null || command -v rustc)
+# Ubuntu LTS releases ship current Rust releases as versioned commands, while
+# Debian backports provides the unversioned names.
+CARGO_BIN := $(shell command -v cargo-1.97 2>/dev/null || command -v cargo)
+RUSTC_BIN := $(shell command -v rustc-1.97 2>/dev/null || command -v rustc)
 export RUSTC=$(RUSTC_BIN)
 
 %:

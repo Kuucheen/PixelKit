@@ -1,5 +1,6 @@
 use super::{
     OverlayPlan, OverlayView, PacedWheelTracker, TiledCaptureTexture, adjusted_zoom_level,
+    arrow_key_target,
     clipboard::spawn_clipboard_helper,
     close_overlay, configure_style,
     loupe::{
@@ -183,34 +184,17 @@ impl PickerApp {
         let primary = released == Some(egui::PointerButton::Primary);
         let middle = released == Some(egui::PointerButton::Middle);
         let secondary = released == Some(egui::PointerButton::Secondary);
-        let (left, right, up, down, enter, space, escape, backspace, shift) = ctx.input(|input| {
+        let (enter, space, escape, backspace) = ctx.input(|input| {
             (
-                input.key_pressed(egui::Key::ArrowLeft),
-                input.key_pressed(egui::Key::ArrowRight),
-                input.key_pressed(egui::Key::ArrowUp),
-                input.key_pressed(egui::Key::ArrowDown),
                 input.key_pressed(egui::Key::Enter),
                 input.key_pressed(egui::Key::Space),
                 input.key_pressed(egui::Key::Escape),
                 input.key_pressed(egui::Key::Backspace),
-                input.modifiers.shift,
             )
         });
-        let step = if shift { 10 } else { 1 };
-        if left || right || up || down {
+        if let Some(point) = arrow_key_target(ctx, self.point, &self.frame) {
             self.keyboard_focus = true;
-        }
-        if left {
-            self.point.x = self.point.x.saturating_sub(step);
-        }
-        if right {
-            self.point.x = (self.point.x + step).min(self.frame.width - 1);
-        }
-        if up {
-            self.point.y = self.point.y.saturating_sub(step);
-        }
-        if down {
-            self.point.y = (self.point.y + step).min(self.frame.height - 1);
+            self.point = point;
         }
         let zoom_steps = self.wheel.steps(ctx, now);
         if zoom_steps != 0 {
@@ -398,7 +382,8 @@ impl PickerApp {
         );
     }
 
-    fn render_view(&mut self, ctx: &egui::Context, view: OverlayView) {
+    fn render_view(&mut self, ui: &mut egui::Ui, view: OverlayView) {
+        let ctx = &ui.ctx().clone();
         self.overlay.apply_view_geometry(ctx, view);
         if ctx.input(|input| input.viewport().close_requested()) {
             close_overlay(ctx);
@@ -409,7 +394,7 @@ impl PickerApp {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::BLACK))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let available = ui.max_rect();
                 let image_rect = capture_image_rect(view.region, available);
                 self.texture
@@ -502,7 +487,8 @@ impl PickerApp {
 }
 
 impl eframe::App for PickerApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         if let Some(pick) = &mut self.pending_clipboard {
             if pick.ready(Instant::now()) {
                 if let Some(color) = pick.editor.take()
@@ -515,15 +501,15 @@ impl eframe::App for PickerApp {
             }
             ctx.request_repaint_after(Duration::from_millis(16));
         }
-        self.render_view(ctx, self.overlay.root());
+        self.render_view(ui, self.overlay.root());
         let children = self.overlay.children().to_vec();
         for view in children {
             let builder =
                 self.overlay
                     .child_viewport(&format!("Color Picker — {APP_NAME}"), false, view);
-            ctx.show_viewport_immediate(view.viewport_id, builder, |ctx, class| {
-                if class != egui::ViewportClass::Embedded {
-                    self.render_view(ctx, view);
+            ctx.show_viewport_immediate(view.viewport_id, builder, |ui, class| {
+                if class != egui::ViewportClass::EmbeddedWindow {
+                    self.render_view(ui, view);
                 }
             });
         }

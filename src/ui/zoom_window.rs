@@ -324,7 +324,7 @@ pub(super) fn draw_zoom_window(
 ) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
-        "picker-zoom-window".into(),
+        egui::Id::unique("picker-zoom-window"),
     ));
     painter.rect_filled(layout.box_rect, 7.0, Color32::from_rgb(32, 32, 32));
     painter.rect_stroke(
@@ -506,7 +506,7 @@ pub(super) fn draw_color_tooltip(
 ) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Tooltip,
-        "picker-zoom-tooltip".into(),
+        egui::Id::unique("picker-zoom-tooltip"),
     ));
     let value_font = FontId::monospace(15.0);
     let name_font = FontId::proportional(13.0);

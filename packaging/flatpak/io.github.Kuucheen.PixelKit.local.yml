@@ -1,7 +1,9 @@
 app-id: io.github.Kuucheen.PixelKit
 runtime: org.freedesktop.Platform
-runtime-version: '25.08'
+runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: pixelkit
 
 finish-args:
@@ -15,6 +17,7 @@ modules:
   - name: pixelkit
     buildsystem: simple
     build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
       env:
         CARGO_HOME: /run/build/pixelkit/cargo
         CARGO_NET_OFFLINE: 'true'

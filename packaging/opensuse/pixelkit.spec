@@ -6,8 +6,8 @@ License:        MIT AND Apache-2.0
 Group:          Productivity/Graphics/Other
 URL:            https://github.com/Kuucheen/PixelKit
 Source0:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendor.tar.xz
-BuildRequires:  cargo >= 1.88
-BuildRequires:  rust >= 1.88
+BuildRequires:  cargo >= 1.95
+BuildRequires:  rust >= 1.95
 BuildRequires:  gcc
 BuildRequires:  make
 BuildRequires:  libX11-devel

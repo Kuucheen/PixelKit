@@ -22,7 +22,7 @@ Picker and Screen Ruler workflows. Preserve these properties:
 - The stable publication/application ID is
   `io.github.Kuucheen.PixelKit`. Do not rename it after publication.
 
-The code uses Rust edition 2024, MSRV 1.88, and eframe/egui 0.33 with the Glow
+The code uses Rust edition 2024, MSRV 1.95, and eframe/egui 0.38 with the Glow
 renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
 
 ## Source map
@@ -72,17 +72,16 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
 - Wayland deliberately forbids silent global capture and key grabs. Do not add
   compositor-specific bypasses. Screenshot permission/selection dialogs are
   expected behavior.
-- Keep ashpd on its `async-io` feature while the lockfile uses zbus 5.18.
-  Enabling `ashpd/tokio` makes Cargo unify zbus's Tokio and async-io features;
-  zbus 5.18 then selects Tokio from AccessKit's non-Tokio worker and the
-  release process aborts. Re-evaluate this only after the additive-runtime
-  zbus fix is available in a released crate and both startup paths are smoke
-  tested again.
+- Keep ashpd on its `async-io` feature, which selects zbus's own runtime.
+  With zbus 5.18, `ashpd/tokio` made Cargo unify both runtime features; zbus
+  then selected Tokio from AccessKit's non-Tokio worker and the release process
+  aborted. ashpd 0.14 uses zbus 6 while AccessKit still uses zbus 5, so the two
+  do not unify today, but they will again once AccessKit moves to zbus 6.
 - Each screenshot request creates its own `ashpd::zbus::Connection::session()`
   and best-effort registers `APP_ID`. Do not use ashpd's process-global cached
   connection from a short-lived Tokio runtime: a later recapture can inherit a
   connection owned by a dead runtime and stop making progress.
-- Never call `capture_screen()` synchronously from an egui `update()` method.
+- Never call `capture_screen()` synchronously from an egui `ui()` method.
   The old synchronous ruler refresh blocked the Wayland event loop and KDE
   terminated the app as unresponsive.
 - Ruler **Recapture** uses a worker thread, waits briefly for one transparent
@@ -107,6 +106,17 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
 
 ### Input and UI behavior
 
+- eframe skips `App::ui` while a window is hidden or minimized and calls only
+  `App::logic`. Work that must continue then (the editor's replacement check,
+  settings autosave) belongs in `logic`, which must not paint.
+- eframe's `clipboard` feature is optional since 0.37 and PixelKit disables
+  default features. Keep it listed in `Cargo.toml`; without it native copies
+  are silently dropped.
+- Read modifiers for shortcuts from the key or button event
+  (`key_press_modifiers`, `button_release_modifiers`), never from
+  `input.modifiers`. The latter is the state after the frame's last event, so a
+  quick `Ctrl+2` tap within one frame looked like a plain `2` about half the
+  time with egui 0.38.
 - Use the shared raw-event `wheel_steps()` helper for discrete behavior. Egui's
   smoothed scroll delta can turn one notched mouse-wheel event into many zoom or
   tolerance changes. Raw Line/Page or large Point events are one step; small
@@ -241,8 +251,8 @@ coordinate mismatch.
 - `./scripts/build-packages.sh --clean deb-source` creates the three standard
   Debian source artifacts (`.dsc`, `.orig.tar.xz`, and `.debian.tar.xz`) used
   by OBS. The current OBS project is `home:kuchen:PixelKit`; its Debian 13
-  target must inherit `Debian:13/backports`, while Ubuntu 24.04 uses the
-  versioned `cargo-1.91` and `rustc-1.91` commands. Upload a built source
+  target must inherit `Debian:13/backports`, while Ubuntu 24.04 and 26.04 use the
+  versioned `cargo-1.97` and `rustc-1.97` commands. Upload a built source
   bundle with `./scripts/publish-obs.sh --watch`; it replaces only the standard
   Debian source artifacts in the OBS package.
 - For iterative changes within one upstream version, run

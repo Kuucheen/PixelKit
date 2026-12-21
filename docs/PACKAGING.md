@@ -101,8 +101,8 @@ and checksum manifest to the GitHub release.
   bundle. `./scripts/publish-obs.sh --watch` replaces the source bundle in the
   `pixelkit` package under `home:kuchen:PixelKit`, commits it atomically, and
   follows the remote builds. Debian 13 must build against
-  `Debian:13/backports` to satisfy the Rust 1.88 MSRV; Ubuntu 24.04 uses its
-  versioned Rust 1.91 tools. The configured x86_64 repositories are
+  `Debian:13/backports` to satisfy the Rust 1.95 MSRV; Ubuntu 24.04 and
+  26.04 use the versioned Rust 1.97 tools from their updates repositories. The configured x86_64 repositories are
   `Debian_13`, `xUbuntu_24.04`, and `xUbuntu_26.04`.
 
   To install from the published OBS APT repository, set `repo` to the matching
