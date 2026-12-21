@@ -9,6 +9,7 @@ helper and only a small idle daemon when global shortcuts are enabled.
 | Module | Responsibility |
 |---|---|
 | `capture` | X11 root-image conversion, portal screenshots, PNG loading, monitor geometry, display DPI |
+| `screenshot_access` | Lookup of the portal's stored screenshot permission; asking for access again on request |
 | `code_detection` | Full-resolution luminance conversion, multi-symbol decoding, result geometry |
 | `color` | RGB/HSV/HSL/CMYK/CIE/Oklab conversion, color names, custom format tokens |
 | `measurement` | Inclusive rectangles, physical units, two edge-distance algorithms |

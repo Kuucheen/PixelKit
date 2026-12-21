@@ -10,10 +10,13 @@ use crate::{
         History, LoupeStyle, MAGNIFIER_GRID_SIZES, MAX_MAGNIFIER_ZOOM_LEVEL,
         MAX_PICKER_MAX_ZOOM_LEVEL, RulerMode, Settings, Unit, ZOOM_WINDOW_MAX_LEVELS,
     },
+    screenshot_access::{self, ScreenshotAccess},
 };
 use eframe::egui::{self, RichText};
 use std::{
     process::{Command, Stdio},
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -47,6 +50,7 @@ struct HubApp {
     status: Option<(String, Instant)>,
     dirty: bool,
     last_save: Instant,
+    access: AccessControl,
 }
 
 impl HubApp {
@@ -58,6 +62,7 @@ impl HubApp {
             status: None,
             dirty: false,
             last_save: Instant::now(),
+            access: AccessControl::default(),
         }
     }
 
@@ -329,7 +334,11 @@ impl HubApp {
                 "Use a crosshair cursor",
             )
             .changed();
-        self.dirty |= portal_setting(ui, &mut self.settings.magnifier.interactive_portal);
+        self.dirty |= portal_setting(
+            ui,
+            &mut self.settings.magnifier.interactive_portal,
+            &mut self.access,
+        );
         ui.add_space(18.0);
         if ui.button("Launch Magnifier").clicked() {
             self.launch("magnifier");
@@ -422,7 +431,7 @@ impl HubApp {
                     ui.end_row();
                 });
             ui.add_space(6.0);
-            self.dirty |= portal_setting(ui, &mut self.settings.scanner.interactive_portal);
+            self.dirty |= portal_setting(ui, &mut self.settings.scanner.interactive_portal, &mut self.access);
             ui.add_space(8.0);
             ui.label(
                 "Recognizes QR and Micro QR, Data Matrix, Aztec, PDF417, Code 39/93/128, EAN, UPC, ITF, Codabar, GS1 DataBar, Telepen, and MaxiCode.",
@@ -512,7 +521,11 @@ impl HubApp {
                     "Use a crosshair cursor",
                 )
                 .changed();
-            self.dirty |= portal_setting(ui, &mut self.settings.picker.interactive_portal);
+            self.dirty |= portal_setting(
+                ui,
+                &mut self.settings.picker.interactive_portal,
+                &mut self.access,
+            );
         });
     }
 
@@ -808,7 +821,11 @@ impl HubApp {
                 "Continuous capture (X11; Wayland uses manual Recapture)",
             )
             .changed();
-        self.dirty |= portal_setting(ui, &mut self.settings.ruler.interactive_portal);
+        self.dirty |= portal_setting(
+            ui,
+            &mut self.settings.ruler.interactive_portal,
+            &mut self.access,
+        );
         ui.add_space(18.0);
         if ui.button("Launch Screen Ruler").clicked() {
             self.launch("screen-ruler");
@@ -892,7 +909,140 @@ impl HubApp {
     }
 }
 
-fn portal_setting(ui: &mut egui::Ui, interactive: &mut bool) -> bool {
+/// Tracks the desktop's screenshot permission without blocking the window.
+#[derive(Default)]
+struct AccessControl {
+    state: Option<ScreenshotAccess>,
+    task: Option<AccessTask>,
+    error: Option<String>,
+    was_focused: bool,
+}
+
+struct AccessTask {
+    receiver: Receiver<anyhow::Result<ScreenshotAccess>>,
+    started: Instant,
+    /// The user is answering the desktop's dialog, not just a status lookup.
+    asking: bool,
+}
+
+impl AccessControl {
+    fn start(&mut self, ctx: &egui::Context, asking: bool) {
+        if self.task.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let ctx = ctx.clone();
+        let worker = thread::Builder::new()
+            .name("pixelkit-screenshot-access".into())
+            .spawn(move || {
+                let result = if asking {
+                    screenshot_access::request()
+                } else {
+                    Ok(screenshot_access::query())
+                };
+                let _ = sender.send(result);
+                ctx.request_repaint();
+            });
+        match worker {
+            Ok(_) => {
+                if asking {
+                    self.error = None;
+                }
+                self.task = Some(AccessTask {
+                    receiver,
+                    started: Instant::now(),
+                    asking,
+                });
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    fn update(&mut self, ctx: &egui::Context) {
+        const TIMEOUT: Duration = Duration::from_secs(90);
+
+        if !crate::capture::is_wayland_session() {
+            return;
+        }
+        if let Some(task) = &self.task {
+            let finished = match task.receiver.try_recv() {
+                Ok(result) => Some(result),
+                Err(TryRecvError::Disconnected) => {
+                    Some(Err(anyhow::anyhow!("the request stopped unexpectedly")))
+                }
+                Err(TryRecvError::Empty) if task.started.elapsed() >= TIMEOUT => {
+                    Some(Err(anyhow::anyhow!("the desktop did not answer in time")))
+                }
+                Err(TryRecvError::Empty) => {
+                    ctx.request_repaint_after(TIMEOUT.saturating_sub(task.started.elapsed()));
+                    None
+                }
+            };
+            if let Some(result) = finished {
+                self.task = None;
+                match result {
+                    Ok(state) => self.state = Some(state),
+                    Err(error) => {
+                        self.state = Some(ScreenshotAccess::Unknown);
+                        self.error = Some(format!("{error:#}"));
+                    }
+                }
+            }
+        }
+        // A tool launched from here, or the desktop's privacy settings, may
+        // have changed the decision while another window had focus.
+        let focused = ctx.input(|input| input.focused);
+        if self.state.is_none() || (focused && !self.was_focused) {
+            self.start(ctx, false);
+        }
+        self.was_focused = focused;
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui) {
+        ui.weak(match self.state {
+            Some(ScreenshotAccess::Allowed) => {
+                "Screenshot access is allowed. PixelKit captures the full desktop without asking."
+            }
+            Some(ScreenshotAccess::Denied) => {
+                "Your desktop remembers that screenshots were denied, so its chooser opens every time."
+            }
+            _ => {
+                "PixelKit requests the full desktop. Until you allow screenshot access, your desktop may open its chooser every time."
+            }
+        });
+        if self.state == Some(ScreenshotAccess::Allowed) {
+            return;
+        }
+        let asking = self.task.as_ref().is_some_and(|task| task.asking);
+        let label = if asking {
+            "Waiting for your desktop…"
+        } else {
+            "Allow screenshot access…"
+        };
+        // A running status lookup finishes within moments, so only a pending
+        // dialog disables the button.
+        if ui
+            .add_enabled(!asking, egui::Button::new(label))
+            .on_hover_text("Your desktop asks you to confirm. PixelKit cannot grant this itself.")
+            .clicked()
+        {
+            self.task = None;
+            self.start(ui.ctx(), true);
+        }
+        if let Some(error) = &self.error {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!("Could not request access: {error}"),
+            );
+            ui.weak("If screenshots were denied before, clear that decision in a terminal and try again:");
+            ui.monospace(format!(
+                "flatpak permission-remove screenshot screenshot {APP_ID}"
+            ));
+        }
+    }
+}
+
+fn portal_setting(ui: &mut egui::Ui, interactive: &mut bool, access: &mut AccessControl) -> bool {
     let changed = ui
         .checkbox(
             interactive,
@@ -900,23 +1050,12 @@ fn portal_setting(ui: &mut egui::Ui, interactive: &mut bool) -> bool {
         )
         .changed();
     if crate::capture::is_wayland_session() {
-        let hint = if *interactive {
-            "Confirm the screenshot in the desktop dialog first, then use the tool in PixelKit."
+        if *interactive {
+            ui.weak(
+                "Confirm the screenshot in the desktop dialog first, then use the tool in PixelKit.",
+            );
         } else {
-            "PixelKit requests the full desktop. If your desktop denies access, it will ask you to select a screenshot instead."
-        };
-        ui.weak(hint);
-        if !*interactive
-            && std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
-                desktop
-                    .split(':')
-                    .any(|name| name.eq_ignore_ascii_case("GNOME"))
-            })
-        {
-            ui.collapsing("Why does GNOME still ask?", |ui| {
-                ui.label("Launch from this window first so GNOME can ask for screenshot access. If you previously denied access, you can clear just that decision with the Flatpak command below, then launch again.");
-                ui.monospace(format!("flatpak permission-remove screenshot screenshot {APP_ID}"));
-            });
+            access.show(ui);
         }
     }
     changed
@@ -988,6 +1127,7 @@ impl eframe::App for HubApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
+        self.access.update(ctx);
         egui::Panel::left("navigation")
             .resizable(false)
             .exact_size(190.0)
