@@ -48,6 +48,11 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
 - `src/ui/ruler.rs`: full-screen ruler, measurements, and async recapture.
 - `src/ui/editor.rs`: saved-color editor/history/export UI.
 - `src/ui/hub.rs`: settings and launcher window.
+- `README.md`: short landing page (what PixelKit is, install, first steps).
+  Keep feature details, troubleshooting, and release steps out of it.
+- `docs/USAGE.md`: user guide with controls, formats, commands, and settings.
+- `docs/WAYLAND.md`: X11/Wayland differences, permissions, and shortcut help.
+- `CONTRIBUTING.md`: building, running, and testing.
 - `docs/ARCHITECTURE.md`: high-level design.
 - `docs/PACKAGING.md`: release and repository submission guidance.
 
