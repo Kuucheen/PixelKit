@@ -5,6 +5,7 @@ launches every tool and holds all settings.
 
 - [Color picker](#color-picker)
 - [Magnifier](#magnifier)
+- [Zoom & Draw](#zoom--draw)
 - [Color editor](#color-editor)
 - [Code scanner](#code-scanner)
 - [Screen ruler](#screen-ruler)
@@ -59,6 +60,29 @@ close.
 It has the same three display styles as the picker, with its own settings for
 starting zoom, maximum zoom, grid size, cursor, and shortcut. It starts in the
 centered style.
+
+## Zoom & Draw
+
+Zoom & Draw freezes the screen and zooms in around the pointer, so you can point
+things out while presenting, teaching, or sharing your screen. Nothing is saved,
+and the picture stays frozen until you close the overlay.
+
+| Input | Action |
+|---|---|
+| Mouse wheel, `+`, `-` | Zoom from 1× to 16× |
+| `1`, `2`, `3`, `4` | Move, pen, arrow, or rectangle |
+| Drag | Move the view, or draw with the selected tool |
+| Middle-button drag, arrow keys | Move the view with any tool |
+| `0` | Show the whole screen |
+| `Ctrl+Z` | Undo |
+| `Delete` | Clear all drawings |
+| `H` | Hide or show the controls |
+| Right click | Go back to moving the view, then close |
+| `Escape` | Cancel an unfinished shape, otherwise close |
+
+Drawings stay attached to the content when you zoom or move. The toolbar has
+seven colors. You can change the starting zoom, starting color, and line width in
+the Zoom & Draw settings.
 
 ## Color editor
 
@@ -131,6 +155,7 @@ snapshot.
 |---|---|
 | Color picker | `Super+Shift+C` |
 | Magnifier | `Super+Shift+Z` |
+| Zoom & Draw | `Super+Shift+D` |
 | Code scanner | `Super+Shift+Q` |
 | Screen ruler | `Super+Shift+M` |
 
@@ -159,6 +184,7 @@ or load the tools until you use a shortcut.
 | `pixelkit` | Main window and settings |
 | `pixelkit color-picker` | Color picker |
 | `pixelkit magnifier` | Magnifier |
+| `pixelkit zoom-draw` | Zoom & Draw |
 | `pixelkit color-editor` | Color editor |
 | `pixelkit code-scanner` | Code scanner |
 | `pixelkit screen-ruler` | Screen ruler |

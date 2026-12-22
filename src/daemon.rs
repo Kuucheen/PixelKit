@@ -10,6 +10,7 @@ use std::{
 
 const PICKER_ID: &str = "color-picker";
 const MAGNIFIER_ID: &str = "magnifier";
+const ZOOM_DRAW_ID: &str = "zoom-draw";
 const RULER_ID: &str = "screen-ruler";
 const SCANNER_ID: &str = "code-scanner";
 
@@ -100,12 +101,38 @@ fn run_x11(settings: Settings) -> Result<()> {
         settings.scanner.shortcut,
         settings.ruler.shortcut
     );
+    // Zoom & Draw came later than the other tools. Its default shortcut may be
+    // taken on an existing setup, which must not disable the other shortcuts.
+    let mut zoom_draw_id = None;
+    let problem = match settings.zoom_draw.shortcut.parse::<HotKey>() {
+        Ok(hotkey)
+            if [picker.id(), magnifier.id(), ruler.id(), scanner.id()].contains(&hotkey.id()) =>
+        {
+            Some("it already opens another PixelKit tool".to_owned())
+        }
+        Ok(hotkey) => match manager.register(hotkey) {
+            Ok(()) => {
+                zoom_draw_id = Some(hotkey.id());
+                None
+            }
+            Err(error) => Some(error.to_string()),
+        },
+        Err(error) => Some(error.to_string()),
+    };
+    if let Some(problem) = problem {
+        eprintln!(
+            "PixelKit daemon: Zoom & Draw has no shortcut, cannot use \"{}\": {problem}",
+            settings.zoom_draw.shortcut
+        );
+    }
     while let Ok(event) = GlobalHotKeyEvent::receiver().recv() {
         if event.state == HotKeyState::Pressed {
             if event.id == picker.id() {
                 spawn_action(PICKER_ID);
             } else if event.id == magnifier.id() {
                 spawn_action(MAGNIFIER_ID);
+            } else if Some(event.id) == zoom_draw_id {
+                spawn_action(ZOOM_DRAW_ID);
             } else if event.id == scanner.id() {
                 spawn_action(SCANNER_ID);
             } else if event.id == ruler.id() {
@@ -130,6 +157,7 @@ async fn run_portal(settings: Settings) -> Result<()> {
         match event.shortcut_id() {
             PICKER_ID => spawn_action(PICKER_ID),
             MAGNIFIER_ID => spawn_action(MAGNIFIER_ID),
+            ZOOM_DRAW_ID => spawn_action(ZOOM_DRAW_ID),
             SCANNER_ID => spawn_action(SCANNER_ID),
             RULER_ID => spawn_action(RULER_ID),
             _ => {}
@@ -160,17 +188,14 @@ async fn configure_portal_shortcuts(settings: Settings) -> Result<()> {
     Ok(())
 }
 
-async fn bind_portal_shortcuts(
-    settings: &Settings,
-) -> Result<(
+type BoundPortalShortcuts = (
     ashpd::desktop::global_shortcuts::GlobalShortcuts,
     ashpd::desktop::Session<ashpd::desktop::global_shortcuts::GlobalShortcuts>,
     Vec<PortalShortcut>,
-)> {
-    use ashpd::desktop::{
-        CreateSessionOptions,
-        global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut},
-    };
+);
+
+async fn bind_portal_shortcuts(settings: &Settings) -> Result<BoundPortalShortcuts> {
+    use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
 
     let app_id = APP_ID
         .parse()
@@ -181,14 +206,15 @@ async fn bind_portal_shortcuts(
     let portal = GlobalShortcuts::new()
         .await
         .context("the desktop does not provide the GlobalShortcuts portal")?;
-    let session = portal
-        .create_session(CreateSessionOptions::default())
-        .await?;
     let picker_trigger = portal_trigger(&settings.picker.shortcut)?;
     let magnifier_trigger = portal_trigger(&settings.magnifier.shortcut)?;
+    // As on X11, a bad value here must not disable the other shortcuts.
+    let zoom_draw_trigger = portal_trigger(&settings.zoom_draw.shortcut)
+        .inspect_err(|error| eprintln!("PixelKit: Zoom & Draw has no suggested shortcut: {error}"))
+        .ok();
     let scanner_trigger = portal_trigger(&settings.scanner.shortcut)?;
     let ruler_trigger = portal_trigger(&settings.ruler.shortcut)?;
-    let shortcuts = [
+    let mut shortcuts = vec![
         NewShortcut::new(PICKER_ID, "Open PixelKit Color Picker")
             .preferred_trigger(Some(picker_trigger.as_str())),
         NewShortcut::new(MAGNIFIER_ID, "Open PixelKit Magnifier")
@@ -198,8 +224,41 @@ async fn bind_portal_shortcuts(
         NewShortcut::new(RULER_ID, "Open PixelKit Screen Ruler")
             .preferred_trigger(Some(ruler_trigger.as_str())),
     ];
+    let established = shortcuts.clone();
+    shortcuts.push(
+        NewShortcut::new(ZOOM_DRAW_ID, "Open PixelKit Zoom & Draw")
+            .preferred_trigger(zoom_draw_trigger.as_deref()),
+    );
+
+    let (session, shortcuts) = match request_portal_shortcuts(&portal, &shortcuts).await {
+        // Zoom & Draw was added later, so desktops ask again after the update.
+        // Dismissing that must not take away the shortcuts approved before.
+        Err(error) if is_portal_refusal(&error) => {
+            eprintln!(
+                "PixelKit: Zoom & Draw has no shortcut because the desktop's request was dismissed"
+            );
+            request_portal_shortcuts(&portal, &established).await?
+        }
+        result => result?,
+    };
+    Ok((portal, session, shortcuts))
+}
+
+async fn request_portal_shortcuts(
+    portal: &ashpd::desktop::global_shortcuts::GlobalShortcuts,
+    shortcuts: &[ashpd::desktop::global_shortcuts::NewShortcut],
+) -> Result<(
+    ashpd::desktop::Session<ashpd::desktop::global_shortcuts::GlobalShortcuts>,
+    Vec<PortalShortcut>,
+)> {
+    use ashpd::desktop::{CreateSessionOptions, global_shortcuts::BindShortcutsOptions};
+
+    // A session accepts only one bind request.
+    let session = portal
+        .create_session(CreateSessionOptions::default())
+        .await?;
     let response = portal
-        .bind_shortcuts(&session, &shortcuts, None, BindShortcutsOptions::default())
+        .bind_shortcuts(&session, shortcuts, None, BindShortcutsOptions::default())
         .await?
         .response()?;
     if response.shortcuts().is_empty() {
@@ -218,7 +277,16 @@ async fn bind_portal_shortcuts(
             )
         })
         .collect();
-    Ok((portal, session, shortcuts))
+    Ok((session, shortcuts))
+}
+
+/// Whether the portal answered that the user or the desktop said no. GNOME
+/// reports a dismissed shortcut dialog as `Other`.
+fn is_portal_refusal(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<ashpd::Error>(),
+        Some(ashpd::Error::Response(_))
+    )
 }
 
 fn shortcut_ids_are_unique(ids: &[u32]) -> bool {
@@ -361,6 +429,17 @@ mod tests {
     fn every_tool_requires_a_distinct_shortcut() {
         assert!(shortcut_ids_are_unique(&[1, 2, 3, 4]));
         assert!(!shortcut_ids_are_unique(&[1, 2, 1, 4]));
+    }
+
+    #[test]
+    fn only_a_portal_answer_counts_as_a_refusal() {
+        use ashpd::desktop::ResponseError;
+
+        for answer in [ResponseError::Cancelled, ResponseError::Other] {
+            let error = anyhow::Error::from(ashpd::Error::Response(answer));
+            assert!(is_portal_refusal(&error));
+        }
+        assert!(!is_portal_refusal(&anyhow!("the portal is unreachable")));
     }
 
     #[test]

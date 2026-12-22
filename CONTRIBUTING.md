@@ -20,6 +20,7 @@ UI and algorithms and no permission dialog:
 ```bash
 cargo run -- color-picker --image test-screen.png
 cargo run -- magnifier --image test-screen.png
+cargo run -- zoom-draw --image test-screen.png
 cargo run -- code-scanner --image test-screen.png
 cargo run -- screen-ruler --image test-screen.png
 ```

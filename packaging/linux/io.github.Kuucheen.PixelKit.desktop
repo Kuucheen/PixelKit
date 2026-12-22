@@ -7,10 +7,10 @@ Exec=pixelkit settings
 Icon=io.github.Kuucheen.PixelKit
 Terminal=false
 Categories=Graphics;
-Keywords=color;picker;eyedropper;magnifier;zoom;QR;barcode;scanner;ruler;measure;pixel;screen;PowerToys;
+Keywords=color;picker;eyedropper;magnifier;zoom;draw;annotate;presentation;QR;barcode;scanner;ruler;measure;pixel;screen;PowerToys;
 StartupNotify=true
 StartupWMClass=io.github.Kuucheen.PixelKit
-Actions=ColorPicker;Magnifier;ColorEditor;CodeScanner;ScreenRuler;
+Actions=ColorPicker;Magnifier;ZoomDraw;ColorEditor;CodeScanner;ScreenRuler;
 
 [Desktop Action ColorPicker]
 Name=Pick a Color
@@ -23,6 +23,10 @@ Exec=pixelkit color-editor
 [Desktop Action Magnifier]
 Name=Magnify the Screen
 Exec=pixelkit magnifier
+
+[Desktop Action ZoomDraw]
+Name=Zoom and Draw on the Screen
+Exec=pixelkit zoom-draw
 
 [Desktop Action CodeScanner]
 Name=Scan QR Codes and Barcodes

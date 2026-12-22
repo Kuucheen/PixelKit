@@ -47,12 +47,21 @@ have no keys, open your desktop's shortcut page for PixelKit:
 pixelkit configure-shortcuts
 ```
 
+When an update adds a tool, your desktop may ask about the shortcuts again. If
+you dismiss that, the shortcuts you had keep working and the new one stays off.
+Restart the service to be asked again:
+
+```bash
+systemctl --user restart pixelkit.service
+```
+
 If your desktop does not support the GlobalShortcuts portal, assign these
 commands in its keyboard settings:
 
 ```text
 pixelkit color-picker
 pixelkit magnifier
+pixelkit zoom-draw
 pixelkit code-scanner
 pixelkit screen-ruler
 ```

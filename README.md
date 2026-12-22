@@ -5,7 +5,8 @@
 <h1 align="center">PixelKit</h1>
 
 <p align="center">
-  A color picker, magnifier, code scanner, and screen ruler for Linux.<br>
+  A color picker, magnifier, zoom and draw overlay, code scanner, and screen ruler
+  for Linux.<br>
   Inspired by Microsoft PowerToys, native on X11 and Wayland.
 </p>
 
@@ -29,6 +30,7 @@ https://github.com/user-attachments/assets/fd06e8b0-96c1-4ea9-b514-56c151987239
 |---|---|---|
 | **Color picker** | Zoom in on any pixel and copy its color in one of 16 formats | `Super+Shift+C` |
 | **Magnifier** | Enlarge the area around the pointer | `Super+Shift+Z` |
+| **Zoom & Draw** | Freeze the screen, zoom in, and draw on it while you present | `Super+Shift+D` |
 | **Code scanner** | Find every QR code and barcode on screen, then copy its text or open its link | `Super+Shift+Q` |
 | **Screen ruler** | Measure areas and the gaps between edges in px, in, cm, or mm | `Super+Shift+M` |
 | **Color editor** | Adjust picked colors, browse your history, and export it | After a pick |

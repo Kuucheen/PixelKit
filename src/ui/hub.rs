@@ -8,7 +8,8 @@ use crate::{
     config::{
         ActivationAction, ClickAction, ColorNamePosition, EditorView, EditorViewSwitchPosition,
         History, LoupeStyle, MAGNIFIER_GRID_SIZES, MAX_MAGNIFIER_ZOOM_LEVEL,
-        MAX_PICKER_MAX_ZOOM_LEVEL, RulerMode, Settings, Unit, ZOOM_WINDOW_MAX_LEVELS,
+        MAX_PICKER_MAX_ZOOM_LEVEL, MAX_ZOOM_DRAW_LINE_WIDTH, PenColor, RulerMode, Settings, Unit,
+        ZOOM_DRAW_FACTORS, ZOOM_WINDOW_MAX_LEVELS,
     },
     screenshot_access::{self, ScreenshotAccess},
 };
@@ -25,6 +26,7 @@ enum Page {
     Home,
     Picker,
     Magnifier,
+    ZoomDraw,
     Scanner,
     Ruler,
     Shortcuts,
@@ -113,6 +115,7 @@ impl HubApp {
             (Page::Home, "Overview"),
             (Page::Picker, "Color Picker"),
             (Page::Magnifier, "Magnifier"),
+            (Page::ZoomDraw, "Zoom & Draw"),
             (Page::Scanner, "QR & Barcode Scanner"),
             (Page::Ruler, "Screen Ruler"),
             (Page::Shortcuts, "Background shortcuts"),
@@ -129,7 +132,7 @@ impl HubApp {
 
     fn home(&mut self, ui: &mut egui::Ui) {
         ui.heading("Overview");
-        ui.label("Pick exact pixels, magnify details, scan on-screen codes, edit and export colors, or measure UI geometry.");
+        ui.label("Pick exact pixels, magnify details, zoom in and draw while presenting, scan on-screen codes, edit and export colors, or measure UI geometry.");
         ui.add_space(12.0);
         ui.columns(2, |columns| {
             panel_frame().show(&mut columns[0], |ui| {
@@ -205,6 +208,25 @@ impl HubApp {
                         .clicked()
                     {
                         self.launch("screen-ruler");
+                    }
+                });
+            });
+        });
+        ui.add_space(12.0);
+        ui.columns(2, |columns| {
+            panel_frame().show(&mut columns[0], |ui| {
+                ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    ui.heading("Zoom & Draw");
+                    ui.label("Freeze the screen, zoom in, and draw on it with a pen, arrows, and boxes while you explain something.");
+                    ui.add_space(12.0);
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), ui.spacing().interact_size.y],
+                            egui::Button::new("Zoom and draw"),
+                        )
+                        .clicked()
+                    {
+                        self.launch("zoom-draw");
                     }
                 });
             });
@@ -342,6 +364,69 @@ impl HubApp {
         ui.add_space(18.0);
         if ui.button("Launch Magnifier").clicked() {
             self.launch("magnifier");
+        }
+    }
+
+    fn zoom_draw(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Zoom & Draw");
+        ui.label("Freezes the screen so you can zoom in, move around, and draw on it while presenting or sharing your screen. Nothing is saved.");
+        ui.separator();
+        egui::Grid::new("zoom_draw_settings")
+            .num_columns(2)
+            .spacing([18.0, 12.0])
+            .show(ui, |ui| {
+                ui.label("Starting zoom");
+                egui::ComboBox::from_id_salt("zoom_draw_initial_zoom")
+                    .selected_text(format!("{}×", self.settings.zoom_draw.initial_zoom))
+                    .show_ui(ui, |ui| {
+                        for factor in ZOOM_DRAW_FACTORS {
+                            self.dirty |= ui
+                                .selectable_value(
+                                    &mut self.settings.zoom_draw.initial_zoom,
+                                    factor,
+                                    format!("{factor}×"),
+                                )
+                                .changed();
+                        }
+                    })
+                    .response
+                    .on_hover_text("Zooms in around the pointer. 1× starts with the whole screen.");
+                ui.end_row();
+
+                ui.label("Drawing color");
+                egui::ComboBox::from_id_salt("zoom_draw_pen_color")
+                    .selected_text(self.settings.zoom_draw.pen_color.label())
+                    .show_ui(ui, |ui| {
+                        for color in PenColor::ALL {
+                            self.dirty |= ui
+                                .selectable_value(
+                                    &mut self.settings.zoom_draw.pen_color,
+                                    color,
+                                    color.label(),
+                                )
+                                .changed();
+                        }
+                    });
+                ui.end_row();
+
+                ui.label("Line width");
+                self.dirty |= ui
+                    .add(
+                        egui::DragValue::new(&mut self.settings.zoom_draw.line_width)
+                            .range(1..=MAX_ZOOM_DRAW_LINE_WIDTH)
+                            .speed(0.2),
+                    )
+                    .changed();
+                ui.end_row();
+            });
+        self.dirty |= portal_setting(
+            ui,
+            &mut self.settings.zoom_draw.interactive_portal,
+            &mut self.access,
+        );
+        ui.add_space(18.0);
+        if ui.button("Launch Zoom & Draw").clicked() {
+            self.launch("zoom-draw");
         }
     }
 
@@ -850,6 +935,11 @@ impl HubApp {
                     .text_edit_singleline(&mut self.settings.magnifier.shortcut)
                     .changed();
                 ui.end_row();
+                ui.label("Zoom & Draw");
+                self.dirty |= ui
+                    .text_edit_singleline(&mut self.settings.zoom_draw.shortcut)
+                    .changed();
+                ui.end_row();
                 ui.label("QR & Barcode Scanner");
                 self.dirty |= ui
                     .text_edit_singleline(&mut self.settings.scanner.shortcut)
@@ -1147,6 +1237,7 @@ impl eframe::App for HubApp {
                     Page::Home => self.home(ui),
                     Page::Picker => self.picker(ui),
                     Page::Magnifier => self.magnifier(ui),
+                    Page::ZoomDraw => self.zoom_draw(ui),
                     Page::Scanner => self.scanner(ui),
                     Page::Ruler => self.ruler(ui),
                     Page::Shortcuts => self.shortcuts(ui),
