@@ -1,168 +1,66 @@
-![PixelKit precision tools for Linux](docs/media-thumbnail-5to1.png)
+<p align="center">
+  <img src="docs/media-thumbnail-5to1.png" alt="PixelKit's color picker, screen ruler, and code scanner">
+</p>
 
-# PixelKit
+<h1 align="center">PixelKit</h1>
 
-[![Latest release](https://img.shields.io/github/v/release/Kuucheen/PixelKit?style=flat&logo=github&label=release)](https://github.com/Kuucheen/PixelKit/releases/latest)
-[![CI status](https://img.shields.io/github/actions/workflow/status/Kuucheen/PixelKit/ci.yml?branch=main&style=flat&label=CI&logo=github)](https://github.com/Kuucheen/PixelKit/actions/workflows/ci.yml?query=branch%3Amain)
-[![GitHub stars](https://img.shields.io/github/stars/Kuucheen/PixelKit?style=flat&logo=github)](https://github.com/Kuucheen/PixelKit/stargazers)
-[![MIT license](https://img.shields.io/github/license/Kuucheen/PixelKit?style=flat)](LICENSE)
-[![Rust 1.95+](https://img.shields.io/badge/Rust-1.95%2B-000000?style=flat&logo=rust&logoColor=white)](Cargo.toml)
-[![Linux: X11 + Wayland](https://img.shields.io/badge/Linux-X11%20%2B%20Wayland-FCC624?style=flat&logo=linux&logoColor=black)](#x11-and-wayland-behavior)
+<p align="center">
+  A color picker, magnifier, code scanner, and screen ruler for Linux.<br>
+  Inspired by Microsoft PowerToys, native on X11 and Wayland.
+</p>
 
-PixelKit brings the Microsoft PowerToys Color Picker and Screen Ruler workflows
-to Linux. It also includes a standalone magnifier and a QR and barcode scanner.
-The whole application ships as one Rust binary and keeps its data on your
-machine. It works on X11 and Wayland without privileged input or capture hooks.
+<p align="center">
+  <a href="https://github.com/Kuucheen/PixelKit/releases/latest"><img src="https://img.shields.io/github/v/release/Kuucheen/PixelKit?style=flat&label=release" alt="Latest release"></a>
+  <a href="https://github.com/Kuucheen/PixelKit/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/Kuucheen/PixelKit/ci.yml?branch=main&style=flat&label=CI" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Kuucheen/PixelKit?style=flat" alt="MIT license"></a>
+</p>
 
-> PixelKit is independent of Microsoft and PowerToys. This project uses the
-> adjacent PowerToys source tree as an MIT-licensed behavioral reference.
-
-## Demo
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="docs/USAGE.md">User guide</a> ·
+  <a href="docs/WAYLAND.md">Wayland help</a>
+</p>
 
 https://github.com/user-attachments/assets/fd06e8b0-96c1-4ea9-b514-56c151987239
 
-## What PixelKit does
+## Tools
 
-### Color picker, magnifier, and editor
-
-The color picker is a fullscreen overlay that samples the original,
-full-resolution capture. On a multi-monitor setup, each capture appears on the
-monitor it came from. Large captures are split into lossless GPU-safe tiles
-instead of being resized.
-
-- The 13×13 loupe has tooltip and pointer-centered layouts, with up to 255 zoom
-  levels controlled by the mouse wheel.
-- The standalone magnifier has centered-grid and tooltip layouts. Its starting
-  and maximum zoom, grid size, cursor, Wayland capture behavior, and shortcut
-  are configurable.
-- Arrow keys move one pixel. Hold Shift to move ten pixels at a time.
-- Primary, middle, and secondary clicks can pick then edit, pick and close, or
-  close without copying.
-- Enter and Space pick a color. Escape and Backspace cancel. Escape also closes
-  the editor opened after a pick.
-- PixelKit keeps a de-duplicated color history; you choose how many entries it
-  retains.
-- The editor has RGB and HSV controls, three- or six-digit HEX input, four
-  related color variations, and human-readable names based on the PowerToys
-  bucket algorithm.
-- History can be exported as JSON or text, grouped by color or format.
-- Sixteen formats are built in: HEX, RGB, HSL, HSV, CMYK, HSB, HSI, HWB, NCol,
-  CIE XYZ, CIE LAB, Oklab, Oklch, VEC4, Decimal, and HEX Int.
-- Custom formats support PowerToys tokens such as `%ReX`, `%Gr`, `%Hu`, `%Sl`,
-  `%Na`, and the full CIE and Oklab parameter set.
-
-### QR and barcode scanner
-
-The scanner checks the original full-resolution capture on a worker thread, so
-the overlay stays responsive.
-
-- Multiple codes in one image get numbered, clickable highlights.
-- Outline and number-badge color and opacity are configurable.
-- Supported formats include QR, Micro QR, Data Matrix, Aztec, PDF417, Code 39,
-  Code 93, Code 128, EAN, UPC, ITF, Codabar, GS1 DataBar, Telepen, and MaxiCode.
-- The result view shows the decoded format and complete text, with a button to
-  copy it to the clipboard.
-- HTTP and HTTPS results get an explicit `Open link` action. PixelKit shows the
-  destination first, then hands it to the desktop portal.
-- `Recapture` or `R` takes a new snapshot and scans it without including the
-  PixelKit overlay.
-
-### Screen ruler
-
-The ruler measures rectangles and same-color spacing in cross, horizontal, and
-vertical modes.
-
-- Set a sum-of-RGB or per-channel edge tolerance from 0 to 255. The mouse wheel
-  adjusts it in 15-point steps.
-- Configure the crosshair color and end caps.
-- Read measurements in pixels, inches, centimetres, or millimetres. PixelKit
-  uses physical display data on X11 and a configurable fallback DPI on Wayland.
-- Shift-click keeps several measurements on screen. Copying includes every
-  retained measurement.
-- Touch and pointer input are supported. Right-click cancels, `Ctrl+1` through
-  `Ctrl+4` selects a tool, and snapshot recapture does not block the UI.
-- During continuous capture on X11, PixelKit uses a transparent blank/capture
-  cycle so its own lines do not appear in the sampled image.
-
-### Linux integration
-
-- Direct, low-latency X11 root capture and native key grabs.
-- `xdg-desktop-portal` Screenshot and GlobalShortcuts interfaces on Wayland and
-  inside Flatpak.
-- A background shortcut daemon that does not poll the screen while idle.
-- Desktop actions, AppStream metadata, scalable and high-resolution icons, man
-  page, and systemd user unit.
-- No telemetry, cloud service, root helper, or setuid binary. Decoded content
-  stays local. Only a link you choose to open is handed to the desktop.
-
-The shortcut daemon waits for events while idle. It does not initialize the GUI,
-decoder, or screen capture until you launch a tool.
-
-## X11 and Wayland behavior
-
-| Capability | X11 | Wayland and Flatpak |
+| Tool | What it does | Default shortcut |
 |---|---|---|
-| Screen capture | Immediate direct capture | Screenshot portal. The compositor may ask for permission or a target |
-| Picker, magnifier, scanner, and ruler overlays | One exact full-screen crop per monitor | One exact crop per monitor if XWayland geometry matches the portal image. Otherwise, one fullscreen portal snapshot |
-| Global shortcuts | X11 key grab | GlobalShortcuts portal. The compositor chooses the final binding |
-| Continuous ruler background | Live transparent recapture | Use `Recapture` or press `R` after the underlying content changes. The Screenshot portal is request-based |
-| Clipboard | Native X11 selection | Focused Wayland window, with a persistent owner through data control or XWayland when available |
+| **Color picker** | Zoom in on any pixel and copy its color in one of 16 formats | `Super+Shift+C` |
+| **Magnifier** | Enlarge the area around the pointer | `Super+Shift+Z` |
+| **Code scanner** | Find every QR code and barcode on screen, then copy its text or open its link | `Super+Shift+Q` |
+| **Screen ruler** | Measure areas and the gaps between edges in px, in, cm, or mm | `Super+Shift+M` |
+| **Color editor** | Adjust picked colors, browse your history, and export it | After a pick |
 
-On Wayland, **Always ask which screen or area to capture** opens the
-desktop's screenshot chooser. Confirm the capture there first. Once the
-PixelKit overlay appears, left-click to copy and open the editor, middle-click
-to copy and close, or right-click to cancel. You can change these defaults
-in Color Picker settings.
+Everything stays on your machine. PixelKit has no telemetry, no cloud service,
+and no root helper.
 
-With the option off, PixelKit requests a full desktop snapshot. If the desktop
-refuses, PixelKit retries once with the chooser. Cancelling the chooser exits
-the tool. If the monitor layout doesn't match the screenshot, PixelKit shows
-the image in one fullscreen window.
+## Install
 
-**If the chooser keeps opening with the option off**, your desktop has not
-allowed PixelKit to take screenshots, or it remembers an earlier denial. Click
-**Allow screenshot access…** below the option in any tool's settings and
-confirm your desktop's dialog. This also applies to tools started by shortcut,
-for which GNOME never shows the dialog by itself.
+Packages are built for x86_64. Pick your distribution:
 
-Inside a sandbox such as Flatpak, PixelKit cannot clear an earlier denial. Run
-`flatpak permission-remove screenshot screenshot io.github.Kuucheen.PixelKit`
-in a terminal, then click the button again.
-
-If your desktop does not provide the GlobalShortcuts portal, assign these
-commands in the desktop's keyboard settings:
-
-```text
-pixelkit color-picker
-pixelkit magnifier
-pixelkit code-scanner
-pixelkit screen-ruler
-```
-
-## Install from package repositories
-
-Published x86_64 packages are available in the
-[Fedora Copr repository](https://copr.fedorainfracloud.org/coprs/kuchen/pixelkit/)
-and the [openSUSE Build Service project](https://build.opensuse.org/project/show/home:kuchen:PixelKit).
-There is also an [AUR package](https://aur.archlinux.org/packages/pixelkit) for
-Arch Linux.
-
-### Fedora 44 and Rawhide
+<details>
+<summary><strong>Fedora 44, 45, and Rawhide</strong></summary>
 
 ```bash
 sudo dnf copr enable kuchen/pixelkit
 sudo dnf install pixelkit
 ```
 
-### Arch Linux with AUR
+Built in the [kuchen/pixelkit Copr repository](https://copr.fedorainfracloud.org/coprs/kuchen/pixelkit/).
 
-Install with an AUR helper such as `yay`:
+</details>
+
+<details>
+<summary><strong>Arch Linux</strong></summary>
 
 ```bash
 yay -S pixelkit
 ```
 
-Or build and install the package manually:
+Any AUR helper works. To build the [AUR package](https://aur.archlinux.org/packages/pixelkit)
+by hand:
 
 ```bash
 git clone https://aur.archlinux.org/pixelkit.git
@@ -170,10 +68,12 @@ cd pixelkit
 makepkg -si
 ```
 
-### Debian 13 and Ubuntu 24.04/26.04
+</details>
 
-Choose the `repo` value that matches your distribution, then add the OBS signing
-key and APT source:
+<details>
+<summary><strong>Debian 13, Ubuntu 24.04 and 26.04</strong></summary>
+
+Set `repo` to match your distribution, then add the signing key and APT source:
 
 ```bash
 repo=xUbuntu_24.04 # Debian_13, xUbuntu_24.04, or xUbuntu_26.04
@@ -189,154 +89,52 @@ sudo apt update
 sudo apt install pixelkit
 ```
 
-The OBS signing-key fingerprint is
+Built in the [home:kuchen:PixelKit OBS project](https://build.opensuse.org/project/show/home:kuchen:PixelKit).
+The signing key fingerprint is
 `C246 A272 BD2F B2A0 4044 ECDA C7C1 26FB 1D6D 878E`.
 
-## Install from source
+</details>
 
-To build PixelKit, you need Rust 1.95 or newer, GCC, `make`, and the usual X11,
-Wayland, and OpenGL runtime libraries. The Rust dependencies do not need GTK or
-Qt development headers.
+<details>
+<summary><strong>Other distributions</strong></summary>
 
-```bash
-cargo test --all-targets --locked
-cargo build --release --locked
-sudo make install
-```
+Each [release](https://github.com/Kuucheen/PixelKit/releases/latest) includes a
+portable archive next to the RPM and DEB packages.
 
-For a user-only installation:
+To build from source instead, you need Rust 1.95 or newer, GCC, and `make`. This
+installs PixelKit into `~/.local`:
 
 ```bash
+git clone https://github.com/Kuucheen/PixelKit.git
+cd PixelKit
 ./scripts/install-user.sh
 ```
 
-## Run PixelKit
+[CONTRIBUTING.md](CONTRIBUTING.md) covers system-wide installs, and the
+[packaging guide](docs/PACKAGING.md) covers Flatpak, Snap, Nix, and AppImage
+builds.
 
-Run `pixelkit` to open the main window. You can also launch each tool directly:
+</details>
 
-```bash
-pixelkit color-picker
-pixelkit magnifier
-pixelkit color-editor
-pixelkit code-scanner
-pixelkit screen-ruler
-```
+## Get started
 
-On X11, the default shortcuts are `Super+Shift+C` for the picker,
-`Super+Shift+Z` for the magnifier, `Super+Shift+Q` for the scanner, and
-`Super+Shift+M` for the ruler. You can edit all four under
-`Background shortcuts`. On Wayland, the compositor owns the final key
-assignments.
+1. Open PixelKit from your app menu or run `pixelkit`, then launch any tool.
+2. To use the shortcuts, open **Background shortcuts** and click
+   **Start automatically at login**.
+3. On Wayland, your desktop asks before PixelKit can take screenshots, and it
+   has the final say on shortcut keys. If something doesn't work, see
+   [Wayland help](docs/WAYLAND.md).
 
-Enable background shortcuts for native packages:
+## Documentation
 
-```bash
-systemctl --user reenable pixelkit.service
-systemctl --user restart pixelkit.service
-```
+- [User guide](docs/USAGE.md): controls, color formats, commands, and settings
+- [X11 and Wayland](docs/WAYLAND.md): differences, permissions, and shortcut fixes
+- [Contributing](CONTRIBUTING.md): build, run, and test PixelKit
+- [Architecture](docs/ARCHITECTURE.md): how capture, detection, and the shortcut service work
+- [Packaging](docs/PACKAGING.md): package formats and the release process
 
-The `reenable` command also removes obsolete early-start links left by older
-PixelKit packages. This keeps the daemon from starting before the graphical
-session is ready.
+## License
 
-On Wayland, the desktop owns the active key combinations. If it registered the
-actions without assigning keys, open its PixelKit shortcut page with:
-
-```bash
-pixelkit configure-shortcuts
-```
-
-## Building packages
-
-The repository contains build definitions for the package formats listed below.
-Release builds use the locked dependency graph. Distribution builds can use the
-vendored source archive from `make dist`, so they do not need network access in
-the build sandbox.
-
-Use `scripts/build-packages.sh` as the main entry point. It refreshes Flatpak's
-locked Cargo source hashes, runs the available checks once, reuses the release
-binary where possible, and writes a verified `dist/SHA256SUMS`:
-
-```bash
-./scripts/build-packages.sh --list
-./scripts/build-packages.sh
-```
-
-With no format argument, the script builds every format supported by the tools
-installed on your machine. To build specific formats, name them explicitly, for
-example `./scripts/build-packages.sh rpm deb`.
-
-To start a new upstream release, run:
-
-```bash
-./scripts/build-packages.sh --clean --set-version 0.1.1
-```
-
-This updates Cargo, the lockfile, distribution package definitions, Flatpak,
-Snap, Nix, AppStream, and the manual page. It also resets the RPM, Debian, and
-Arch package revisions for the new version. To package another revision of the
-same upstream version, use `--bump "Short changelog summary"` instead. Neither
-option commits, tags, pushes, or publishes anything.
-
-After the tagged GitHub release and its checksum manifest are public, publish
-the matching vendored archive to the AUR with:
-
-```bash
-./scripts/publish-aur.sh
-```
-
-Add `--no-push` to prepare and verify the source without publishing it.
-
-`make packages` calls the same script. Pass optional arguments through
-`PACKAGE_ARGS`. If you have an RPM builder but not the development packages from
-the spec, `--list` prints the missing package names. On Fedora, install all of
-them with `sudo dnf builddep packaging/rpm/pixelkit.spec`.
-
-| Ecosystem | Definition | Build command |
-|---|---|---|
-| Flatpak / Flathub | `packaging/flatpak/` | `./scripts/build-packages.sh flatpak` |
-| Fedora / RHEL / DNF | `packaging/rpm/pixelkit.spec` | `./scripts/build-packages.sh rpm` |
-| openSUSE / Zypper | `packaging/opensuse/pixelkit.spec` | `./scripts/build-packages.sh opensuse` |
-| Debian / Ubuntu / APT | `debian/` | `./scripts/build-packages.sh deb-source` |
-| Arch / pacman / AUR | `packaging/arch/PKGBUILD` | `./scripts/build-packages.sh arch` |
-| Snap Store | `snap/snapcraft.yaml` | `./scripts/build-packages.sh snap` |
-| Nix / NixOS | `flake.nix` | `./scripts/build-packages.sh nix` |
-| AppImage | `packaging/appimage/build-appimage.sh` | `./scripts/build-packages.sh appimage` |
-
-See the [packaging and release guide](docs/PACKAGING.md) for namespace ownership,
-checksums, repository submission, and validation details.
-
-## Configuration
-
-PixelKit stores its settings and color history as readable, version-tolerant
-JSON:
-
-- `${XDG_CONFIG_HOME:-~/.config}/pixelkit/settings.json`
-- `${XDG_DATA_HOME:-~/.local/share}/pixelkit/history.json`
-
-Run `pixelkit paths` to print the exact locations. If the settings file is
-corrupt, PixelKit leaves the history alone, reports the error in the UI, and
-loads safe defaults.
-
-## Development and tests
-
-```bash
-cargo check --all-targets --locked
-cargo test --all-targets --locked
-cargo run -- formats '#ff0000'
-cargo run -- color-picker --image test-screen.png
-cargo run -- magnifier --image test-screen.png
-cargo run -- code-scanner --image test-screen.png
-cargo run -- screen-ruler --image test-screen.png
-```
-
-The `--image` option runs the same picker, magnifier, scanner, and ruler UI and
-algorithms without requesting a desktop capture. Before a release, test on X11
-and Wayland, especially with multiple monitors and mixed scale factors.
-
-## License and attribution
-
-PixelKit is licensed under MIT. [NOTICE](NOTICE) lists the PowerToys and barcode
-decoder attribution. Third-party Rust crates keep their own licenses. Use
-`cargo deny` and the distribution tools to produce the dependency license
-inventory for a release.
+PixelKit is available under the [MIT license](LICENSE). It is an independent
+project, not affiliated with or endorsed by Microsoft. [NOTICE](NOTICE) lists the
+PowerToys and barcode decoder attribution.

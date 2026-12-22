@@ -28,7 +28,22 @@ them explicitly, such as:
 make packages PACKAGE_ARGS="rpm deb"
 ```
 
-It checks that Cargo, RPM, Debian, Arch, Flatpak, Snap, Nix, and AppStream all
+| Ecosystem | Definition | Format argument |
+|---|---|---|
+| Flatpak / Flathub | `packaging/flatpak/` | `flatpak` |
+| Fedora / RHEL | `packaging/rpm/pixelkit.spec` | `rpm` |
+| openSUSE | `packaging/opensuse/pixelkit.spec` | `opensuse` |
+| Debian / Ubuntu | `debian/` | `deb` (local package) or `deb-source` (for OBS) |
+| Arch / AUR | `packaging/arch/PKGBUILD` | `arch` |
+| Snap Store | `snap/snapcraft.yaml` | `snap` |
+| Nix / NixOS | `flake.nix` | `nix` |
+| AppImage | `packaging/appimage/build-appimage.sh` | `appimage` |
+
+`--list` shows which formats this machine can build and names any missing RPM
+build packages. On Fedora, install those with
+`sudo dnf builddep packaging/rpm/pixelkit.spec`.
+
+The script checks that Cargo, RPM, Debian, Arch, Flatpak, Snap, Nix, and AppStream all
 declare the same upstream version. It also regenerates
 `packaging/flatpak/cargo-sources.json` from `Cargo.lock`, creates deterministic
 source and portable archives, and writes `dist/SHA256SUMS` for exactly the
@@ -105,21 +120,7 @@ and checksum manifest to the GitHub release.
   26.04 use the versioned Rust 1.97 tools from their updates repositories. The configured x86_64 repositories are
   `Debian_13`, `xUbuntu_24.04`, and `xUbuntu_26.04`.
 
-  To install from the published OBS APT repository, set `repo` to the matching
-  value and add its signing key and source:
-
-  ```bash
-  repo=xUbuntu_24.04 # Debian_13, xUbuntu_24.04, or xUbuntu_26.04
-  base="https://download.opensuse.org/repositories/home:/kuchen:/PixelKit/$repo"
-  sudo apt install curl gpg
-  sudo install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL "$base/Release.key" | gpg --dearmor | \
-    sudo tee /etc/apt/keyrings/pixelkit-obs.gpg >/dev/null
-  echo "deb [signed-by=/etc/apt/keyrings/pixelkit-obs.gpg] $base/ /" | \
-    sudo tee /etc/apt/sources.list.d/pixelkit-obs.list
-  sudo apt update
-  sudo apt install pixelkit
-  ```
+  The [README](../README.md#install) has the APT setup commands for users.
 - **Snap Store:** reserve the `pixelkit` name, then `snapcraft upload --release=stable`.
 - **Nixpkgs:** the flake works directly; a nixpkgs PR can translate it to the
   standard package set after the upstream repository exists.
