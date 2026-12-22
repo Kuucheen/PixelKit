@@ -15,6 +15,10 @@ pub const MAX_PICKER_MAX_ZOOM_LEVEL: u8 = 255;
 pub const MAX_MAGNIFIER_ZOOM_LEVEL: u8 = 255;
 pub const MAGNIFIER_GRID_SIZES: [u8; 9] = [5, 7, 9, 11, 13, 15, 17, 19, 21];
 pub const DEFAULT_SCANNER_HIGHLIGHT_COLOR: &str = "#16CFC0FF";
+/// Zoom & Draw factors. Whole numbers only, so nearest-neighbor sampling draws
+/// every captured pixel at the same size.
+pub const ZOOM_DRAW_FACTORS: [u8; 10] = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16];
+pub const MAX_ZOOM_DRAW_LINE_WIDTH: u8 = 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -289,6 +293,81 @@ impl Default for MagnifierSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PenColor {
+    #[default]
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    White,
+    Black,
+}
+
+impl PenColor {
+    pub const ALL: [Self; 7] = [
+        Self::Red,
+        Self::Orange,
+        Self::Yellow,
+        Self::Green,
+        Self::Blue,
+        Self::White,
+        Self::Black,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Red => "Red",
+            Self::Orange => "Orange",
+            Self::Yellow => "Yellow",
+            Self::Green => "Green",
+            Self::Blue => "Blue",
+            Self::White => "White",
+            Self::Black => "Black",
+        }
+    }
+
+    pub const fn rgb(self) -> Rgb {
+        match self {
+            Self::Red => Rgb::new(255, 59, 48),
+            Self::Orange => Rgb::new(255, 149, 0),
+            Self::Yellow => Rgb::new(255, 214, 10),
+            Self::Green => Rgb::new(40, 205, 65),
+            Self::Blue => Rgb::new(10, 132, 255),
+            Self::White => Rgb::new(255, 255, 255),
+            Self::Black => Rgb::new(0, 0, 0),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ZoomDrawSettings {
+    pub shortcut: String,
+    /// One of [`ZOOM_DRAW_FACTORS`].
+    pub initial_zoom: u8,
+    pub pen_color: PenColor,
+    /// In logical points at the zoom the line is drawn at.
+    pub line_width: u8,
+    /// Let the portal show its target selector. This may add an extra prompt,
+    /// but is useful on multi-monitor Wayland sessions.
+    pub interactive_portal: bool,
+}
+
+impl Default for ZoomDrawSettings {
+    fn default() -> Self {
+        Self {
+            shortcut: "Super+Shift+D".into(),
+            initial_zoom: 2,
+            pen_color: PenColor::Red,
+            line_width: 5,
+            interactive_portal: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScannerSettings {
@@ -350,6 +429,7 @@ impl Default for RulerSettings {
 pub struct Settings {
     pub picker: PickerSettings,
     pub magnifier: MagnifierSettings,
+    pub zoom_draw: ZoomDrawSettings,
     pub scanner: ScannerSettings,
     pub ruler: RulerSettings,
 }
@@ -406,6 +486,10 @@ impl Settings {
         if !MAGNIFIER_GRID_SIZES.contains(&self.magnifier.grid_size) {
             self.magnifier.grid_size = MagnifierSettings::default().grid_size;
         }
+        if !ZOOM_DRAW_FACTORS.contains(&self.zoom_draw.initial_zoom) {
+            self.zoom_draw.initial_zoom = ZoomDrawSettings::default().initial_zoom;
+        }
+        self.zoom_draw.line_width = self.zoom_draw.line_width.clamp(1, MAX_ZOOM_DRAW_LINE_WIDTH);
         self.ruler.fallback_dpi = self.ruler.fallback_dpi.clamp(20.0, 1000.0);
         for name in FORMAT_NAMES {
             if !self.picker.formats.iter().any(|item| item.name == name) {
@@ -728,5 +812,25 @@ mod tests {
             zoom_window.magnifier.zoom_window_max_level,
             STANDARD_ZOOM_WINDOW_MAX_LEVEL
         );
+    }
+
+    #[test]
+    fn zoom_draw_settings_are_version_tolerant_and_normalized() {
+        let old: Settings =
+            serde_json::from_str(r#"{"magnifier":{"shortcut":"Ctrl+Alt+Z"}}"#).unwrap();
+        assert_eq!(old.zoom_draw.shortcut, "Super+Shift+D");
+        assert_eq!(old.zoom_draw.initial_zoom, 2);
+
+        let mut settings: Settings = serde_json::from_str(
+            r#"{"zoom_draw":{"initial_zoom":7,"pen_color":"yellow","line_width":0}}"#,
+        )
+        .unwrap();
+        settings.normalize();
+        assert_eq!(settings.zoom_draw.initial_zoom, 2);
+        assert_eq!(settings.zoom_draw.pen_color, PenColor::Yellow);
+        assert_eq!(settings.zoom_draw.line_width, 1);
+
+        let json = serde_json::to_value(settings).unwrap();
+        assert_eq!(json["zoom_draw"]["pen_color"], "yellow");
     }
 }

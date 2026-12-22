@@ -24,8 +24,8 @@ Recommends:     xdg-desktop-portal-gtk
 
 %description
 PixelKit provides a magnified system-wide color picker, configurable magnifier,
-multi-code QR and barcode scanner, color history and format editor, and a
-screen ruler with bounds and color-edge measurement modes.
+zoom and draw overlay, multi-code QR and barcode scanner, color history and
+format editor, and a screen ruler with bounds and color-edge measurement modes.
 It uses direct capture on X11 and freedesktop portals on Wayland.
 
 %prep

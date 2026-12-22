@@ -15,7 +15,7 @@ helper and only a small idle daemon when global shortcuts are enabled.
 | `measurement` | Inclusive rectangles, physical units, two edge-distance algorithms |
 | `config` | XDG paths, atomic JSON saves, history de-duplication and schema defaults |
 | `daemon` | X11 hotkeys or a portal GlobalShortcuts session; launches tools on demand |
-| `ui` | Settings plus independent picker, magnifier, code scanner, color editor, and ruler processes |
+| `ui` | Settings plus independent picker, magnifier, Zoom & Draw, code scanner, color editor, and ruler processes |
 
 ## Capture flow
 
@@ -54,6 +54,16 @@ decoding runs on a worker thread and streams
 de-duplicated result snapshots, with source-image coordinates, as recursive
 regions finish. A dedicated multi-QR pass is merged with the general
 multi-format pass, so clickable regions can appear while scanning continues.
+
+## Zoom & Draw
+
+Every monitor has a camera: the source rectangle it currently shows. The overlay
+draws only the source pixels under that rectangle, from the same lossless tiles
+as the other tools, and zooms by whole factors so nearest-neighbor sampling keeps
+all pixels the same size. Annotations store their points and line width in source
+pixels, so they stay on the content they were drawn on. They exist only while the
+overlay is open. The capture is a snapshot on X11 as well, because drawings would
+lose their meaning on changing content.
 
 ## Edge detection
 

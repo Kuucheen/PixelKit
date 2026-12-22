@@ -43,6 +43,12 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
 - `src/ui/loupe.rs`: shared picker/magnifier grid, tooltip, and coordinate logic.
 - `src/ui/picker.rs`: full-screen picker and offset color loupe.
 - `src/ui/magnifier.rs`: standalone configurable magnifier overlay.
+- `src/ui/zoom_draw.rs`: frozen zoom overlay with drawing tools; input and
+  toolbar.
+- `src/ui/zoom_camera.rs`: visible source rectangle, zoom animation, and
+  source/screen mapping for Zoom & Draw.
+- `src/ui/annotations.rs`: Zoom & Draw shapes in source pixels, their painting,
+  and undo.
 - `src/ui/scanner.rs`: async multi-code scanner, clickable result overlay,
   decoded-content details, safe link opening, and async recapture.
 - `src/ui/ruler.rs`: full-screen ruler, measurements, and async recapture.
@@ -175,6 +181,31 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
   buttons explicitly set their corner radius so selected controls stay rounded.
 - The ruler tolerance toolbar order is `Tolerance`, numeric input, minus, plus.
   The numeric input must remain visible and directly typeable from 0 to 255.
+- Zoom & Draw uses whole zoom factors only. Nearest-neighbor sampling at 1.5×
+  gives neighboring source pixels different sizes and makes text look uneven.
+- Zoom & Draw reads pointer events in order instead of using egui's per-frame
+  state. The latter keeps one position per frame, which makes fast pen strokes
+  angular and loses a tap that is pressed and released within one frame.
+- A monitor overlay window keeps the last pointer position from its staging
+  size until the mouse moves, because X11 sends no motion for a resize. On KWin
+  the Zoom & Draw opening zoom landed on the wrong monitor that way. It now waits
+  until every window covers its monitor and asks X11 for the desktop position.
+- winit 0.30 reports a simulated X11 wheel click (`xdotool click 4`) twice, once
+  for the press and once for the release. Real wheels arrive as axis motion and
+  count once.
+- The daemon registers the Zoom & Draw shortcut separately on X11 and only warns
+  when that fails. It was added later than the other tools, so its default may
+  be taken on an existing setup, and that must not disable the other shortcuts.
+- GNOME 50.1 shows its shortcut dialog again when a portal bind request contains
+  a new shortcut, and answers `Other` for the whole request when it is
+  dismissed. The daemon then exited and systemd restarted it into the same
+  dialog, which also took away the approved shortcuts. The daemon now binds the
+  earlier shortcuts alone in a second session; GNOME grants those silently. Treat
+  every tool added later the same way.
+- With mixed monitor scales on GNOME the XWayland layout does not match the
+  portal capture, so all tools show every monitor in one letterboxed window.
+  Zoom & Draw skips its opening zoom there, because the pointer is no longer over
+  the content it was pointing at.
 - Measurement rectangles are inclusive. Edge scans compare every candidate to
   the starting pixel, not the previous pixel, so gradients cannot drift.
 - Scanner results keep decoder coordinates in the original capture space.
@@ -225,6 +256,7 @@ needed:
 ```bash
 cargo run -- color-picker --image /path/to/test.png
 cargo run -- magnifier --image /path/to/test.png
+cargo run -- zoom-draw --image /path/to/test.png
 cargo run -- code-scanner --image /path/to/test.png
 cargo run -- screen-ruler --image /path/to/test.png
 ```

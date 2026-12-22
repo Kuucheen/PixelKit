@@ -23,6 +23,7 @@ fn main() {
                 | "color-picker"
                 | "picker"
                 | "magnifier"
+                | "zoom-draw"
                 | "screen-ruler"
                 | "ruler"
                 | "code-scanner"
@@ -54,6 +55,7 @@ fn run() -> Result<()> {
         "settings" | "gui" => ui::run_hub(),
         "color-picker" | "picker" => ui::run_picker(image_argument(&rest)?.as_deref()),
         "magnifier" => ui::run_magnifier(image_argument(&rest)?.as_deref()),
+        "zoom-draw" => ui::run_zoom_draw(image_argument(&rest)?.as_deref()),
         "screen-ruler" | "ruler" => ui::run_ruler(image_argument(&rest)?.as_deref()),
         "code-scanner" | "qr-scanner" | "barcode-scanner" | "scanner" => {
             ui::run_scanner(image_argument(&rest)?.as_deref())
@@ -159,12 +161,14 @@ fn print_help() {
     println!(
         r#"PixelKit {VERSION}
 
-Native Linux color picker, magnifier, QR/barcode scanner, and screen ruler.
+Native Linux color picker, magnifier, zoom and draw overlay, QR/barcode scanner,
+and screen ruler.
 
 USAGE:
     pixelkit [settings]
     pixelkit color-picker [--image FILE.png]
     pixelkit magnifier [--image FILE.png]
+    pixelkit zoom-draw [--image FILE.png]
     pixelkit color-editor [--color HEX] [--view compact|full]
     pixelkit code-scanner [--image FILE.png]
     pixelkit screen-ruler [--image FILE.png]

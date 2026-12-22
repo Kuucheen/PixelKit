@@ -11,6 +11,9 @@ pixelkit \- Linux color picker, code scanner, magnifier, and screen ruler
 .B pixelkit magnifier
 [--image FILE.png]
 .br
+.B pixelkit zoom-draw
+[--image FILE.png]
+.br
 .B pixelkit color-editor
 [--color HEX]
 .br
@@ -24,8 +27,8 @@ pixelkit \- Linux color picker, code scanner, magnifier, and screen ruler
 .br
 .B pixelkit configure-shortcuts
 .SH DESCRIPTION
-PixelKit is a native system-wide color picker, configurable magnifier, QR and
-barcode scanner, color editor, and screen ruler.
+PixelKit is a native system-wide color picker, configurable magnifier, zoom and
+draw overlay, QR and barcode scanner, color editor, and screen ruler.
 It uses direct X11 capture on X11 sessions and freedesktop screenshot and global
 shortcut portals on Wayland.
 .SH COMMANDS
@@ -42,6 +45,14 @@ Capture the screen and open a magnifier centered on the pointer. Use the mouse
 wheel to change zoom and Escape or Backspace to close. Centered-grid and tooltip
 styles, starting zoom, maximum zoom, grid size, cursor behavior,
 capture behavior, and shortcut are configurable in the settings window.
+.TP
+.B zoom-draw
+Capture the screen, zoom in around the pointer, and draw on it while presenting.
+The mouse wheel zooms and a drag moves the view. Use 1 to 4 to select moving,
+pen, arrow, or rectangle, Ctrl+Z to undo, Delete to clear, 0 to show the whole
+screen, H to hide the controls, and Escape to close. Nothing is saved. Starting
+zoom, color, line width, capture behavior, and shortcut are configurable in the
+settings window.
 .TP
 .B color-editor
 Open color history, adjustment, format, and export tools.

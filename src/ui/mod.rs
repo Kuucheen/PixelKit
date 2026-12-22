@@ -1,3 +1,4 @@
+mod annotations;
 mod clipboard;
 mod editor;
 mod hub;
@@ -6,6 +7,8 @@ mod magnifier;
 mod picker;
 mod ruler;
 mod scanner;
+mod zoom_camera;
+mod zoom_draw;
 mod zoom_window;
 
 use crate::{
@@ -31,6 +34,7 @@ pub use magnifier::run_magnifier;
 pub use picker::run_picker;
 pub use ruler::run_ruler;
 pub use scanner::run_scanner;
+pub use zoom_draw::run_zoom_draw;
 
 fn adjusted_zoom_level(current: i32, steps: i32, maximum: u8) -> i32 {
     current.saturating_add(steps).clamp(0, i32::from(maximum))

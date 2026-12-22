@@ -394,6 +394,18 @@ pub(crate) fn x11_desktop_layout() -> Option<DesktopLayout> {
     desktop_layout_for_x11(&connection, screen).ok()
 }
 
+/// The pointer in desktop pixels, which are also the pixels of a capture that
+/// has a desktop layout. XWayland follows the pointer only over X11 windows.
+pub(crate) fn x11_pointer_position() -> Option<(u32, u32)> {
+    let (connection, screen_index) = x11rb::connect(None).ok()?;
+    let root = connection.setup().roots.get(screen_index)?.root;
+    let pointer = connection.query_pointer(root).ok()?.reply().ok()?;
+    Some((
+        u32::try_from(pointer.root_x).ok()?,
+        u32::try_from(pointer.root_y).ok()?,
+    ))
+}
+
 fn desktop_layout_for_x11(connection: &impl Connection, screen: &Screen) -> Result<DesktopLayout> {
     let reply = connection
         .randr_get_monitors(screen.root, true)?

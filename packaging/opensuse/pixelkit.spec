@@ -23,8 +23,8 @@ Requires:       xdg-desktop-portal
 Recommends:     xdg-desktop-portal-gtk
 
 %description
-PixelKit provides a system-wide color picker, configurable magnifier, QR and
-barcode scanner, color editor, and screen ruler.
+PixelKit provides a system-wide color picker, configurable magnifier, zoom
+and draw overlay, QR and barcode scanner, color editor, and screen ruler.
 
 %prep
 %autosetup

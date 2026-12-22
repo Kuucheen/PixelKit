@@ -7,8 +7,8 @@
   <project_license>MIT</project_license>
   <description>
     <p>
-      PixelKit provides a system-wide color picker, configurable magnifier, color
-      editor, QR and barcode scanner, and screen ruler for Linux. It follows the workflows of the
+      PixelKit provides a system-wide color picker, configurable magnifier, zoom
+      and draw overlay, color editor, QR and barcode scanner, and screen ruler for Linux. It follows the workflows of the
       Microsoft PowerToys utilities while using Linux-native X11 and freedesktop
       portal interfaces.
     </p>
@@ -17,6 +17,11 @@
       <li>Pixel-accurate full-resolution sampling with picker and configurable magnifier tools</li>
       <li>Sixteen built-in formats and editable PowerToys-compatible templates</li>
       <li>Color names, clipboard copy, adjustment, variations, export and history</li>
+    </ul>
+    <p>Zoom &amp; Draw includes:</p>
+    <ul>
+      <li>A frozen, sharp view of the screen that zooms up to 16 times around the pointer</li>
+      <li>Pen, arrow and rectangle tools with undo for presenting and screen sharing</li>
     </ul>
     <p>The code scanner includes:</p>
     <ul>
