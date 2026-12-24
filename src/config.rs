@@ -425,11 +425,17 @@ impl Default for RulerSettings {
 }
 
 /// Settings shared by every tool that captures the screen.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CaptureSettings {
     /// Hide the pointer while a silent Wayland screenshot is taken.
     pub hide_cursor: bool,
+}
+
+impl Default for CaptureSettings {
+    fn default() -> Self {
+        Self { hide_cursor: true }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -600,13 +606,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn older_settings_keep_the_cursor_and_the_choice_survives_a_round_trip() {
+    fn older_settings_hide_the_cursor_and_the_choice_survives_a_round_trip() {
         let mut settings: Settings = serde_json::from_str("{}").unwrap();
-        assert!(!settings.capture.hide_cursor);
-        settings.capture.hide_cursor = true;
+        assert!(settings.capture.hide_cursor);
+        settings.capture.hide_cursor = false;
         let json = serde_json::to_string(&settings).unwrap();
         let restored: Settings = serde_json::from_str(&json).unwrap();
-        assert!(restored.capture.hide_cursor);
+        assert!(!restored.capture.hide_cursor);
     }
 
     #[test]

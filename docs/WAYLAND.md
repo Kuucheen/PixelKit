@@ -41,9 +41,10 @@ PixelKit tool then opens on top of it.
 
 ## Hiding the cursor
 
-Some desktops, such as KDE Plasma, draw the mouse cursor into the screenshot. To
-keep it out, enable **Hide the cursor in screenshots (all tools)** in any tool's
-settings. PixelKit then hides the cursor for a moment while capturing.
+Some desktops, such as KDE Plasma, draw the mouse cursor into the screenshot.
+PixelKit keeps it out by hiding the cursor for a moment while capturing. To
+include the cursor, turn off **Hide the cursor in screenshots (all tools)** in
+any tool's settings.
 
 This needs a desktop with the layer-shell protocol, such as KDE Plasma. GNOME
 does not have it, but leaves the cursor out by itself. The cursor can still
