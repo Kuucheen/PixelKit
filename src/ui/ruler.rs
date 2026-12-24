@@ -4,7 +4,10 @@ use super::{
 };
 use crate::{
     APP_NAME,
-    capture::{CaptureBackend, CaptureFrame, CaptureRegion, capture_screen, recapture_failure},
+    capture::{
+        CaptureBackend, CaptureFrame, CaptureOptions, CaptureRegion, capture_screen,
+        recapture_failure,
+    },
     config::{RulerMode, Settings},
     measurement::{MeasureRect, Point, detect_edges},
 };
@@ -21,10 +24,11 @@ pub fn run_ruler(image_path: Option<&Path>) -> anyhow::Result<()> {
     let frame = if let Some(path) = image_path {
         CaptureFrame::from_path(path, settings.ruler.fallback_dpi)?
     } else {
-        capture_screen(
-            settings.ruler.interactive_portal,
-            settings.ruler.fallback_dpi,
-        )?
+        capture_screen(CaptureOptions {
+            interactive_portal: settings.ruler.interactive_portal,
+            hide_cursor: settings.capture.hide_cursor,
+            fallback_dpi: settings.ruler.fallback_dpi,
+        })?
     };
     let overlay = OverlayPlan::new(&frame);
     let mut options = overlay_options(&format!("Screen Ruler — {APP_NAME}"), &overlay);
@@ -200,8 +204,11 @@ impl RulerApp {
         if self.refresh_task.is_some() {
             return;
         }
-        let interactive = self.settings.ruler.interactive_portal;
-        let fallback_dpi = self.settings.ruler.fallback_dpi;
+        let options = CaptureOptions {
+            interactive_portal: self.settings.ruler.interactive_portal,
+            hide_cursor: self.settings.capture.hide_cursor,
+            fallback_dpi: self.settings.ruler.fallback_dpi,
+        };
         let (sender, receiver) = mpsc::channel();
         match thread::Builder::new()
             .name("pixelkit-screen-capture".into())
@@ -209,7 +216,7 @@ impl RulerApp {
                 // Give the event loop time to submit one fully transparent
                 // frame so PixelKit is not included in its own screenshot.
                 thread::sleep(Duration::from_millis(160));
-                let result = capture_screen(interactive, fallback_dpi).map_err(recapture_failure);
+                let result = capture_screen(options).map_err(recapture_failure);
                 let _ = sender.send(result);
             }) {
             Ok(_) => {

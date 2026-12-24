@@ -31,6 +31,8 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
   portal capture, RGBA normalization, and DPI.
 - `src/screenshot_access.rs`: the portal's stored screenshot permission; lookup
   and user-requested access.
+- `src/cursor_guard.rs`: layer-shell surfaces that, by default, hide the pointer
+  during silent Wayland captures.
 - `src/code_detection.rs`: full-resolution luminance conversion, multi-format
   QR/barcode detection, de-duplication, and source-image result geometry.
 - `src/color.rs`: color conversions, names, PowerToys-compatible format tokens.
@@ -121,6 +123,12 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
   while the interactive chooser is open. The next silent request then skips the
   permission check and shows a "Share this screenshot" dialog. Dismiss the
   chooser in automated tests instead of killing the tool.
+- The Screenshot portal has no cursor option, and xdg-desktop-portal-kde
+  hard-codes the pointer into silent captures. The cursor guard, on by default, covers
+  every output with an invisible layer-shell surface that sets an empty cursor.
+  It must never take keyboard focus, never run for interactive requests, and
+  stay time-limited: it swallows clicks, and a silent request can still open a
+  permission dialog.
 - Wayland ruler content is a snapshot. Manual Recapture / `R` is intentional;
   continuous capture is limited to X11.
 - Scanner detection runs off the egui thread. Scanner Recapture follows the

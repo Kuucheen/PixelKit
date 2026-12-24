@@ -1,4 +1,4 @@
-use crate::{APP_ID, color::Rgb, measurement::PixelSource};
+use crate::{APP_ID, color::Rgb, cursor_guard::with_hidden_pointer, measurement::PixelSource};
 use anyhow::{Context, Result, anyhow, bail};
 use percent_encoding::percent_decode_str;
 use std::{
@@ -181,12 +181,23 @@ pub fn recapture_failure(error: anyhow::Error) -> Option<String> {
     (!is_capture_cancelled(&error)).then(|| format!("{error:#}"))
 }
 
-pub fn capture_screen(interactive_portal: bool, fallback_dpi: f32) -> Result<CaptureFrame> {
+#[derive(Debug, Clone, Copy)]
+pub struct CaptureOptions {
+    /// Let the portal show its target selector.
+    pub interactive_portal: bool,
+    /// Keep the pointer out of silent portal captures. X11 captures never
+    /// contain it, and the target selector has the desktop's own option.
+    pub hide_cursor: bool,
+    /// Used when the capture does not know the monitor's physical size.
+    pub fallback_dpi: f32,
+}
+
+pub fn capture_screen(options: CaptureOptions) -> Result<CaptureFrame> {
     let force_portal = env::var_os("PIXELKIT_FORCE_PORTAL").is_some();
     if !force_portal && !is_wayland_session() && env::var_os("DISPLAY").is_some() {
         return capture_x11().context("X11 screen capture failed");
     }
-    match capture_portal(interactive_portal, fallback_dpi) {
+    match capture_portal(options) {
         Ok(frame) => Ok(frame),
         // A dismissed dialog is the user's answer, not a portal failure.
         Err(error) if is_capture_cancelled(&error) => Err(error),
@@ -203,12 +214,21 @@ pub fn capture_screen(interactive_portal: bool, fallback_dpi: f32) -> Result<Cap
     }
 }
 
-fn capture_portal(interactive: bool, fallback_dpi: f32) -> Result<CaptureFrame> {
+fn capture_portal(options: CaptureOptions) -> Result<CaptureFrame> {
+    let interactive = options.interactive_portal;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     let mut requested_interactive = interactive;
-    let uri = match runtime.block_on(request_portal_screenshot(interactive)) {
+    let first_attempt = runtime.block_on(async {
+        let request = request_portal_screenshot(interactive);
+        if options.hide_cursor && !interactive {
+            with_hidden_pointer(request).await
+        } else {
+            request.await
+        }
+    });
+    let uri = match first_attempt {
         Err(error) if retry_interactively(interactive, &error) => {
             // GNOME answers a non-interactive request with a bare failure when
             // the permission store has no grant, holds a stored denial, or
@@ -226,7 +246,7 @@ fn capture_portal(interactive: bool, fallback_dpi: f32) -> Result<CaptureFrame> 
     }
     .map_err(|error| portal_error(requested_interactive, error))?;
     let path = file_uri_to_path(&uri)?;
-    let mut frame = CaptureFrame::from_path(&path, fallback_dpi)?;
+    let mut frame = CaptureFrame::from_path(&path, options.fallback_dpi)?;
     frame.backend = CaptureBackend::Portal;
     frame.desktop_layout =
         x11_desktop_layout().filter(|layout| layout.matches_capture(frame.width, frame.height));

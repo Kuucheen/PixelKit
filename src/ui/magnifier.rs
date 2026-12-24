@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     APP_NAME,
-    capture::{CaptureBackend, CaptureFrame, CaptureRegion, capture_screen},
+    capture::{CaptureBackend, CaptureFrame, CaptureOptions, CaptureRegion, capture_screen},
     config::{LoupeStyle, MAX_ZOOM_WINDOW_MAX_LEVEL, MIN_ZOOM_WINDOW_MAX_LEVEL, Settings},
     measurement::Point,
 };
@@ -24,7 +24,11 @@ pub fn run_magnifier(image_path: Option<&Path>) -> anyhow::Result<()> {
     let frame = if let Some(path) = image_path {
         CaptureFrame::from_path(path, FALLBACK_DPI)?
     } else {
-        capture_screen(settings.magnifier.interactive_portal, FALLBACK_DPI)?
+        capture_screen(CaptureOptions {
+            interactive_portal: settings.magnifier.interactive_portal,
+            hide_cursor: settings.capture.hide_cursor,
+            fallback_dpi: FALLBACK_DPI,
+        })?
     };
     let title = format!("Magnifier — {APP_NAME}");
     let overlay = OverlayPlan::new(&frame);

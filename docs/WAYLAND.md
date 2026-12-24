@@ -6,6 +6,7 @@ PixelKit goes through your desktop's portals, and your desktop may ask you first
 
 - [Screenshot chooser keeps opening](#screenshot-chooser-keeps-opening)
 - [Choosing what to capture](#choosing-what-to-capture)
+- [Hiding the cursor](#hiding-the-cursor)
 - [Shortcuts](#shortcuts)
 - [Differences](#differences)
 
@@ -37,6 +38,18 @@ the tool.
 To get the chooser every time, enable **Always ask which screen or area to
 capture on Wayland** in a tool's settings. Confirm the capture there first. The
 PixelKit tool then opens on top of it.
+
+## Hiding the cursor
+
+Some desktops, such as KDE Plasma, draw the mouse cursor into the screenshot.
+PixelKit keeps it out by hiding the cursor for a moment while capturing. To
+include the cursor, turn off **Hide the cursor in screenshots (all tools)** in
+any tool's settings.
+
+This needs a desktop with the layer-shell protocol, such as KDE Plasma. GNOME
+does not have it, but leaves the cursor out by itself. The cursor can still
+appear while a menu is open. With the screenshot chooser, use the chooser's own
+cursor option instead. X11 captures never contain the cursor.
 
 ## Shortcuts
 
