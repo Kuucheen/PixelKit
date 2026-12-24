@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     APP_ID, APP_NAME,
-    capture::{CaptureFrame, CaptureRegion, capture_screen, recapture_failure},
+    capture::{CaptureFrame, CaptureOptions, CaptureRegion, capture_screen, recapture_failure},
     code_detection::{DetectedCode, SourceRect, capture_luma, detect_codes_in_luma_with_updates},
     config::{DEFAULT_SCANNER_HIGHLIGHT_COLOR, Settings},
 };
@@ -23,10 +23,11 @@ pub fn run_scanner(image_path: Option<&Path>) -> anyhow::Result<()> {
     let frame = if let Some(path) = image_path {
         CaptureFrame::from_path(path, settings.ruler.fallback_dpi)?
     } else {
-        capture_screen(
-            settings.scanner.interactive_portal,
-            settings.ruler.fallback_dpi,
-        )?
+        capture_screen(CaptureOptions {
+            interactive_portal: settings.scanner.interactive_portal,
+            hide_cursor: settings.capture.hide_cursor,
+            fallback_dpi: settings.ruler.fallback_dpi,
+        })?
     };
     let title = format!("QR & Barcode Scanner — {APP_NAME}");
     let overlay = OverlayPlan::new(&frame);
@@ -116,8 +117,11 @@ impl ScannerApp {
         if self.refresh_task.is_some() {
             return;
         }
-        let interactive = self.settings.scanner.interactive_portal;
-        let fallback_dpi = self.settings.ruler.fallback_dpi;
+        let options = CaptureOptions {
+            interactive_portal: self.settings.scanner.interactive_portal,
+            hide_cursor: self.settings.capture.hide_cursor,
+            fallback_dpi: self.settings.ruler.fallback_dpi,
+        };
         let (sender, receiver) = mpsc::channel();
         match thread::Builder::new()
             .name("pixelkit-scanner-capture".into())
@@ -125,7 +129,7 @@ impl ScannerApp {
                 // Submit a transparent overlay frame before asking the
                 // compositor for a new screenshot.
                 thread::sleep(Duration::from_millis(160));
-                let result = capture_screen(interactive, fallback_dpi).map_err(recapture_failure);
+                let result = capture_screen(options).map_err(recapture_failure);
                 let _ = sender.send(result);
             }) {
             Ok(_) => {

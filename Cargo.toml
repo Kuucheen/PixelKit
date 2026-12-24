@@ -30,6 +30,10 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
 tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "signal", "time"] }
+# These match the versions winit already uses and only serve the cursor guard.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 winit = { version = "=0.30.13", default-features = false, features = ["x11"] }
 wl-clipboard-rs = "0.9.5"
 x11rb = { version = "0.14", features = ["randr", "resource_manager"] }

@@ -359,6 +359,7 @@ impl HubApp {
         self.dirty |= portal_setting(
             ui,
             &mut self.settings.magnifier.interactive_portal,
+            &mut self.settings.capture.hide_cursor,
             &mut self.access,
         );
         ui.add_space(18.0);
@@ -422,6 +423,7 @@ impl HubApp {
         self.dirty |= portal_setting(
             ui,
             &mut self.settings.zoom_draw.interactive_portal,
+            &mut self.settings.capture.hide_cursor,
             &mut self.access,
         );
         ui.add_space(18.0);
@@ -516,7 +518,7 @@ impl HubApp {
                     ui.end_row();
                 });
             ui.add_space(6.0);
-            self.dirty |= portal_setting(ui, &mut self.settings.scanner.interactive_portal, &mut self.access);
+            self.dirty |= portal_setting(ui, &mut self.settings.scanner.interactive_portal, &mut self.settings.capture.hide_cursor, &mut self.access);
             ui.add_space(8.0);
             ui.label(
                 "Recognizes QR and Micro QR, Data Matrix, Aztec, PDF417, Code 39/93/128, EAN, UPC, ITF, Codabar, GS1 DataBar, Telepen, and MaxiCode.",
@@ -609,6 +611,7 @@ impl HubApp {
             self.dirty |= portal_setting(
                 ui,
                 &mut self.settings.picker.interactive_portal,
+                &mut self.settings.capture.hide_cursor,
                 &mut self.access,
             );
         });
@@ -909,6 +912,7 @@ impl HubApp {
         self.dirty |= portal_setting(
             ui,
             &mut self.settings.ruler.interactive_portal,
+            &mut self.settings.capture.hide_cursor,
             &mut self.access,
         );
         ui.add_space(18.0);
@@ -1132,8 +1136,13 @@ impl AccessControl {
     }
 }
 
-fn portal_setting(ui: &mut egui::Ui, interactive: &mut bool, access: &mut AccessControl) -> bool {
-    let changed = ui
+fn portal_setting(
+    ui: &mut egui::Ui,
+    interactive: &mut bool,
+    hide_cursor: &mut bool,
+    access: &mut AccessControl,
+) -> bool {
+    let mut changed = ui
         .checkbox(
             interactive,
             "Always ask which screen or area to capture on Wayland",
@@ -1145,6 +1154,13 @@ fn portal_setting(ui: &mut egui::Ui, interactive: &mut bool, access: &mut Access
                 "Confirm the screenshot in the desktop dialog first, then use the tool in PixelKit.",
             );
         } else {
+            changed |= ui
+                .checkbox(hide_cursor, "Hide the cursor in screenshots (all tools)")
+                .on_hover_text(
+                    "Some desktops, such as KDE Plasma, draw the mouse cursor into the screenshot. \
+                     PixelKit hides it for a moment while the screenshot is taken.",
+                )
+                .changed();
             access.show(ui);
         }
     }

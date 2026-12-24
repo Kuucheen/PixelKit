@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     APP_NAME,
-    capture::{CaptureBackend, CaptureFrame, CaptureRegion, capture_screen},
+    capture::{CaptureBackend, CaptureFrame, CaptureOptions, CaptureRegion, capture_screen},
     color::{Rgb, format_template},
     config::{
         ActivationAction, ClickAction, ColorNamePosition, History, LoupeStyle,
@@ -36,10 +36,11 @@ pub fn run_picker(image_path: Option<&Path>) -> anyhow::Result<()> {
     let frame = if let Some(path) = image_path {
         CaptureFrame::from_path(path, settings.ruler.fallback_dpi)?
     } else {
-        capture_screen(
-            settings.picker.interactive_portal,
-            settings.ruler.fallback_dpi,
-        )?
+        capture_screen(CaptureOptions {
+            interactive_portal: settings.picker.interactive_portal,
+            hide_cursor: settings.capture.hide_cursor,
+            fallback_dpi: settings.ruler.fallback_dpi,
+        })?
     };
     let title = format!("Color Picker — {APP_NAME}");
     let overlay = OverlayPlan::new(&frame);

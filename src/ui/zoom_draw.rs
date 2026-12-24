@@ -8,7 +8,9 @@ use super::{
 };
 use crate::{
     APP_NAME,
-    capture::{CaptureFrame, capture_screen, is_wayland_session, x11_pointer_position},
+    capture::{
+        CaptureFrame, CaptureOptions, capture_screen, is_wayland_session, x11_pointer_position,
+    },
     config::{PenColor, Settings},
 };
 use eframe::egui::{
@@ -35,7 +37,11 @@ pub fn run_zoom_draw(image_path: Option<&Path>) -> anyhow::Result<()> {
     let frame = if let Some(path) = image_path {
         CaptureFrame::from_path(path, FALLBACK_DPI)?
     } else {
-        capture_screen(settings.zoom_draw.interactive_portal, FALLBACK_DPI)?
+        capture_screen(CaptureOptions {
+            interactive_portal: settings.zoom_draw.interactive_portal,
+            hide_cursor: settings.capture.hide_cursor,
+            fallback_dpi: FALLBACK_DPI,
+        })?
     };
     let title = format!("Zoom & Draw — {APP_NAME}");
     let overlay = OverlayPlan::new(&frame);

@@ -4,6 +4,7 @@ pub mod capture;
 pub mod code_detection;
 pub mod color;
 pub mod config;
+mod cursor_guard;
 pub mod daemon;
 pub mod measurement;
 pub mod screenshot_access;
