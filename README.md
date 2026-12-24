@@ -22,6 +22,8 @@
   <a href="docs/WAYLAND.md">Wayland help</a>
 </p>
 
+https://github.com/user-attachments/assets/629fe1d4-6618-4bb8-84e9-3e2bb0a523f2
+
 ## Tools
 
 | Tool | What it does | Default shortcut |
