@@ -22,7 +22,7 @@
   <a href="docs/WAYLAND.md">Wayland help</a>
 </p>
 
-https://github.com/user-attachments/assets/fd06e8b0-96c1-4ea9-b514-56c151987239
+https://github.com/user-attachments/assets/629fe1d4-6618-4bb8-84e9-3e2bb0a523f2
 
 ## Tools
 
