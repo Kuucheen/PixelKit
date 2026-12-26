@@ -1,3 +1,9 @@
+pixelkit (0.6.1-1) unstable; urgency=medium
+
+  * New upstream release 0.6.1.
+
+ -- PixelKit contributors <70746714+Kuucheen@users.noreply.github.com>  Sat, 26 Dec 2026 19:03:00 +0100
+
 pixelkit (0.6.0-1) unstable; urgency=medium
 
   * New upstream release 0.6.0.
