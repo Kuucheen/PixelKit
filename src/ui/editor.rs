@@ -6,6 +6,7 @@ use crate::{
     APP_NAME,
     color::{Rgb, format_template},
     config::{EditorView, EditorViewSwitchPosition, History, Settings, data_dir},
+    process,
 };
 use eframe::egui::{self, Color32, RichText, Stroke, Vec2};
 use serde_json::json;
@@ -14,7 +15,6 @@ use std::{
     env, fs,
     os::unix::net::UnixDatagram,
     path::PathBuf,
-    process::{Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -698,19 +698,18 @@ fn centered_view_position(
 }
 
 fn reopen_editor(color: Rgb, view: EditorView) -> anyhow::Result<()> {
-    let executable = env::current_exe()?;
     let color = color.hex();
     let view = match view {
         EditorView::Compact => "compact",
         EditorView::Full => "full",
     };
-    Command::new(executable)
-        .args(["color-editor", "--selection", &color, "--view", view])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .spawn()?;
-    Ok(())
+    Ok(process::launch(&[
+        "color-editor",
+        "--selection",
+        &color,
+        "--view",
+        view,
+    ])?)
 }
 
 fn variations(color: Rgb) -> [Rgb; 4] {
