@@ -187,7 +187,7 @@ impl Default for PickerSettings {
         Self {
             shortcut: "Super+Shift+C".into(),
             activation_action: ActivationAction::Picker,
-            loupe_style: LoupeStyle::ZoomWindow,
+            loupe_style: LoupeStyle::Tooltip,
             copied_format: "HEX".into(),
             primary_click: ClickAction::PickThenEditor,
             middle_click: ClickAction::PickAndClose,
@@ -246,8 +246,8 @@ pub enum LoupeStyle {
     )]
     ZoomWindow,
     #[serde(alias = "picker_tooltip")]
-    Tooltip,
     #[default]
+    Tooltip,
     Centered,
 }
 
@@ -282,7 +282,7 @@ impl Default for MagnifierSettings {
     fn default() -> Self {
         Self {
             shortcut: "Super+Shift+Z".into(),
-            style: LoupeStyle::Centered,
+            style: LoupeStyle::Tooltip,
             zoom_window_max_level: STANDARD_ZOOM_WINDOW_MAX_LEVEL,
             initial_zoom_level: 2,
             maximum_zoom_level: STANDARD_PICKER_MAX_ZOOM_LEVEL,
@@ -630,8 +630,8 @@ mod tests {
         );
         assert_eq!(settings.ruler.pixel_tolerance, 30);
         assert_eq!(settings.magnifier.initial_zoom_level, 2);
-        assert_eq!(settings.picker.loupe_style, LoupeStyle::ZoomWindow);
-        assert_eq!(settings.magnifier.style, LoupeStyle::Centered);
+        assert_eq!(settings.picker.loupe_style, LoupeStyle::Tooltip);
+        assert_eq!(settings.magnifier.style, settings.picker.loupe_style);
         assert_eq!(
             settings.magnifier.zoom_window_max_level,
             STANDARD_ZOOM_WINDOW_MAX_LEVEL
@@ -674,7 +674,7 @@ mod tests {
         let settings: Settings =
             serde_json::from_str(r#"{"picker":{"copied_format":"RGB"}}"#).unwrap();
         assert_eq!(settings.picker.copied_format, "RGB");
-        assert_eq!(settings.picker.loupe_style, LoupeStyle::ZoomWindow);
+        assert_eq!(settings.picker.loupe_style, LoupeStyle::Tooltip);
         assert_eq!(settings.picker.default_editor_view, EditorView::Compact);
         assert_eq!(
             settings.picker.zoom_window_max_level,

@@ -33,10 +33,9 @@ and `Space` follow the left button.
 
 Three display styles are available:
 
-- **Zoom window** (default) opens a fixed, enlarged area when you scroll, so you
-  can point at individual pixels. Its maximum zoom is 8×, adjustable from 2× to
-  16×.
-- **Tooltip** shows a live 13×13 pixel loupe next to the pointer.
+- **Zoom window** opens a fixed, enlarged area when you scroll, so you can point
+  at individual pixels. Its maximum zoom is 8×, adjustable from 2× to 16×.
+- **Tooltip** (default) shows a live 13×13 pixel loupe next to the pointer.
 - **Centered on pointer** keeps the same loupe on the pointer.
 
 The tooltip and centered styles have five zoom levels. Turn off **Use standard
@@ -58,8 +57,8 @@ Scroll to zoom, move with the arrow keys, and press `Escape` or `Backspace` to
 close.
 
 It has the same three display styles as the picker, with its own settings for
-starting zoom, maximum zoom, grid size, cursor, and shortcut. It starts in the
-centered style.
+starting zoom, maximum zoom, grid size, cursor, and shortcut. It also starts
+in the tooltip style.
 
 ## Zoom & Draw
 
