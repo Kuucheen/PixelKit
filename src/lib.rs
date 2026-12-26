@@ -7,6 +7,7 @@ pub mod config;
 mod cursor_guard;
 pub mod daemon;
 pub mod measurement;
+mod process;
 pub mod screenshot_access;
 pub mod ui;
 

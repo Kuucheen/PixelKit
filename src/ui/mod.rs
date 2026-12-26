@@ -17,11 +17,11 @@ use crate::{
     color::Rgb,
     config::STANDARD_PICKER_MAX_ZOOM_LEVEL,
     measurement::Point,
+    process,
 };
 use anyhow::{Result, anyhow};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, Vec2, ViewportBuilder};
 use std::{
-    process::{Command, Stdio},
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
@@ -339,25 +339,11 @@ fn configure_style(ctx: &egui::Context) {
 }
 
 fn spawn_action(action: &str) -> Result<()> {
-    let executable = std::env::current_exe()?;
-    Command::new(executable)
-        .arg(action)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .spawn()?;
-    Ok(())
+    Ok(process::launch(&[action])?)
 }
 
 fn spawn_editor(color: Rgb) -> Result<()> {
-    let executable = std::env::current_exe()?;
-    Command::new(executable)
-        .args(["color-editor", "--color", &color.hex()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .spawn()?;
-    Ok(())
+    Ok(process::launch(&["color-editor", "--color", &color.hex()])?)
 }
 
 fn setting_control_height(ui: &egui::Ui, text_height: f32) -> f32 {

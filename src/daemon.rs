@@ -1,11 +1,10 @@
-use crate::{APP_ID, capture::is_wayland_session, config::Settings};
+use crate::{APP_ID, capture::is_wayland_session, config::Settings, process};
 use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
 use std::{
     env, fs,
     os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
-    process::{Command, Stdio},
 };
 
 const PICKER_ID: &str = "color-picker";
@@ -347,20 +346,7 @@ fn portal_trigger(shortcut: &str) -> Result<String> {
 }
 
 fn spawn_action(action: &str) {
-    let executable = match env::current_exe() {
-        Ok(path) => path,
-        Err(error) => {
-            eprintln!("PixelKit daemon: cannot locate executable: {error}");
-            return;
-        }
-    };
-    if let Err(error) = Command::new(executable)
-        .arg(action)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .spawn()
-    {
+    if let Err(error) = process::launch(&[action]) {
         eprintln!("PixelKit daemon: failed to launch {action}: {error}");
     }
 }

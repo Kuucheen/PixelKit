@@ -40,8 +40,9 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
   same-color edge scans.
 - `src/config.rs`: XDG paths, defaults, atomic saves, and color history.
 - `src/daemon.rs`: X11 hotkeys and Wayland GlobalShortcuts portal sessions.
-- `src/ui/mod.rs`: shared egui style, process launching, wheel normalization,
-  and lossless tiled capture textures.
+- `src/process.rs`: launching tools as separate processes and reaping them.
+- `src/ui/mod.rs`: shared egui style, wheel normalization, and lossless tiled
+  capture textures.
 - `src/ui/loupe.rs`: shared picker/magnifier grid, tooltip, and coordinate logic.
 - `src/ui/picker.rs`: full-screen picker and offset color loupe.
 - `src/ui/magnifier.rs`: standalone configurable magnifier overlay.
@@ -227,6 +228,8 @@ renderer. The upstream repository is `git@github.com:Kuucheen/PixelKit.git`.
 
 - The daemon must remain capture-free and GUI-free while idle. It only owns the
   shortcut registration/session and launches separate tool processes.
+- Launch tools through `process::launch`. The daemon and settings window outlive
+  their tools, and a plain `spawn()` left one zombie process per use.
 - On Wayland, the portal/compositor owns the final key assignment. If actions
   are registered but unassigned, use `pixelkit configure-shortcuts`.
 - The application ID changed once, before publication, from the placeholder
